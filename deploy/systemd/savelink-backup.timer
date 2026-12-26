@@ -1,0 +1,12 @@
+[Unit]
+Description=Run SaveLink encrypted backup every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=15s
+Persistent=true
+Unit=savelink-backup.service
+
+[Install]
+WantedBy=timers.target

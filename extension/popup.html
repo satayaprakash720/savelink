@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SaveLink Saver</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="popup" id="popup">
+      <header class="topbar">
+        <div class="brand">
+          <img src="icons/icon32.png" width="30" height="30" alt="" />
+          <div class="brand-text">
+            <strong>SaveLink</strong>
+            <span id="connection-label" class="connection-label" data-testid="connection-label">Checking…</span>
+          </div>
+        </div>
+        <button type="button" id="open-options" class="text-button" title="Open settings">Settings</button>
+      </header>
+
+      <section id="state-loading" class="state" aria-live="polite">
+        <p>Checking your SaveLink connection…</p>
+      </section>
+
+      <section id="state-setup" class="state" data-testid="state-setup" hidden>
+        <h1>Connect your SaveLink site</h1>
+        <p>Add your SaveLink address once to start saving pages straight from your browser.</p>
+        <button type="button" id="setup-open-options" class="primary">Open settings</button>
+      </section>
+
+      <section id="state-permission" class="state" data-testid="state-permission" hidden>
+        <h1>Allow access to your site</h1>
+        <p>
+          SaveLink needs your permission for <strong id="permission-origin"></strong> so it can save
+          links while you&apos;re signed in.
+        </p>
+        <p id="permission-error" class="form-error" role="alert" hidden></p>
+        <button type="button" id="grant-permission" class="primary">Connect site</button>
+        <button type="button" id="permission-open-options" class="link-button">Open settings</button>
+      </section>
+
+      <section id="state-signedout" class="state" data-testid="state-signedout" hidden>
+        <h1>Sign in to SaveLink</h1>
+        <p>
+          Sign in on <strong id="signedout-origin"></strong> with Google, GitHub, or your email.
+          Your browser keeps the session — the extension never sees your password.
+        </p>
+        <button type="button" id="signin-button" class="primary">Sign in to SaveLink</button>
+        <button type="button" id="signedout-check" class="link-button">I&apos;ve signed in — check again</button>
+      </section>
+
+      <section id="state-error" class="state" data-testid="state-error" hidden>
+        <h1>Couldn&apos;t connect</h1>
+        <p id="error-text" class="form-error" role="alert"></p>
+        <button type="button" id="retry-button" class="primary">Try again</button>
+        <button type="button" id="error-open-options" class="link-button">Check address in settings</button>
+      </section>
+
+      <form id="save-form" class="save-form" data-testid="save-form" hidden novalidate>
+        <label for="url-input">Link</label>
+        <input
+          id="url-input"
+          data-testid="url-input"
+          type="url"
+          inputmode="url"
+          spellcheck="false"
+          autocomplete="off"
+          placeholder="https://example.com/article"
+        />
+
+        <label for="title-input">Title</label>
+        <input
+          id="title-input"
+          data-testid="title-input"
+          type="text"
+          maxlength="200"
+          autocomplete="off"
+          placeholder="Optional title"
+        />
+
+        <div class="two-col">
+          <div>
+            <label for="tags-input">Tags <span class="optional">optional</span></label>
+            <input
+              id="tags-input"
+              data-testid="tags-input"
+              type="text"
+              autocomplete="off"
+              placeholder="study, focus"
+            />
+          </div>
+          <div>
+            <label for="group-select">Save to</label>
+            <select id="group-select" data-testid="group-select">
+              <option value="">Just me</option>
+            </select>
+          </div>
+        </div>
+
+        <label for="note-input">Note <span class="optional">optional</span></label>
+        <textarea
+          id="note-input"
+          data-testid="note-input"
+          rows="2"
+          maxlength="2000"
+          placeholder="Why does this matter to you?"
+        ></textarea>
+
+        <p id="form-error" class="form-error" role="alert" hidden></p>
+        <p id="form-success" class="form-success" role="status" hidden></p>
+
+        <button id="save-button" class="primary save-button" type="submit">Save to SaveLink</button>
+        <p class="shortcut-hint">
+          Tip: press <kbd id="shortcut-hint-label">Ctrl+Shift+S</kbd> on any page to save it
+          instantly to Just me.
+        </p>
+      </form>
+    </main>
+    <script src="api.js"></script>
+    <script src="shared.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

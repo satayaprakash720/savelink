@@ -1,0 +1,12 @@
+[Unit]
+Description=SaveLink weekly automated restore drill (latest DB + sample files)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/savelink/backup.env
+ExecStart=/usr/local/bin/savelink-restore-check
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=2h

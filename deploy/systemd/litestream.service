@@ -1,0 +1,23 @@
+[Unit]
+Description=Litestream continuous SQLite replication to Backblaze B2
+Wants=network-online.target
+After=network-online.target savelink.service
+
+[Service]
+Type=simple
+User=savelink
+Group=savelink
+WorkingDirectory=/srv/savelink/data
+EnvironmentFile=/etc/savelink/backup.env
+ExecStart=/usr/local/bin/litestream replicate -config /etc/litestream.yml
+Restart=always
+RestartSec=10
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/srv/savelink/data
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,336 @@
+:root {
+  --paper: #f7f3ea;
+  --paper-deep: #efe8d8;
+  --card: #fffdf8;
+  --forest: #173f35;
+  --forest-mid: #22574a;
+  --forest-deep: #0f2c25;
+  --ink: #18231f;
+  --ink-soft: #51605a;
+  --ink-mute: #7c8882;
+  --lime: #c8f169;
+  --lime-soft: #e8f9c2;
+  --line: rgba(23, 63, 53, 0.12);
+  --line-strong: rgba(23, 63, 53, 0.24);
+  --red: #c0392b;
+  --green: #1e7a52;
+  --amber: #b45309;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 12% 0%, rgba(200, 241, 105, 0.28), transparent 42%),
+    radial-gradient(circle at 92% 8%, rgba(155, 216, 242, 0.24), transparent 40%),
+    var(--paper);
+  color: var(--ink);
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.options {
+  width: min(760px, 100%);
+  margin: 0 auto;
+  padding: 34px 20px 44px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 4px 4px 6px;
+}
+
+.hero-icon {
+  flex-shrink: 0;
+  border-radius: 16px;
+  box-shadow: 0 12px 26px -14px rgba(15, 44, 37, 0.5);
+}
+
+.eyebrow {
+  margin: 0 0 3px;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--forest-mid);
+}
+
+h1 {
+  margin: 0 0 6px;
+  font-size: clamp(1.55rem, 3vw, 2rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--forest-deep);
+}
+
+.hero-sub {
+  margin: 0;
+  color: var(--ink-soft);
+}
+
+.card {
+  padding: 24px 24px 22px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
+  background: var(--card);
+  box-shadow: 0 16px 36px -26px rgba(15, 44, 37, 0.42);
+}
+
+h2 {
+  margin: 0 0 6px;
+  font-size: 1.12rem;
+  color: var(--forest-deep);
+}
+
+.card-sub {
+  margin: 0 0 16px;
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--paper-deep);
+  color: var(--forest-deep);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+
+kbd {
+  display: inline-block;
+  padding: 1px 6px;
+  border: 1px solid var(--line-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--forest-deep);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+
+form label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--forest-deep);
+}
+
+.url-row {
+  display: flex;
+  gap: 10px;
+}
+
+input[type="url"] {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+input[type="url"]:focus {
+  outline: 3px solid rgba(23, 63, 53, 0.2);
+  outline-offset: 1px;
+  border-color: var(--forest);
+}
+
+.primary,
+.secondary,
+.danger-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 12px;
+  font: inherit;
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    transform 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.primary {
+  border: 1px solid var(--forest);
+  background: var(--forest);
+  color: #fff;
+  white-space: nowrap;
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--forest-deep);
+  transform: translateY(-1px);
+}
+
+.primary:disabled,
+.secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.secondary {
+  border: 1px solid var(--line-strong);
+  background: #fff;
+  color: var(--forest-deep);
+}
+
+.secondary:hover:not(:disabled) {
+  background: var(--lime-soft);
+  border-color: var(--forest);
+}
+
+.danger-ghost {
+  border: 1px solid rgba(192, 57, 43, 0.28);
+  background: transparent;
+  color: #9c2f24;
+}
+
+.danger-ghost:hover:not(:disabled) {
+  background: rgba(192, 57, 43, 0.07);
+  border-color: rgba(192, 57, 43, 0.5);
+}
+
+.hint {
+  margin: 8px 0 0;
+  font-size: 12.8px;
+  color: var(--ink-mute);
+}
+
+.alert,
+.status {
+  margin: 14px 0 0;
+  padding: 10px 13px;
+  border-radius: 11px;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.alert {
+  border: 1px solid rgba(192, 57, 43, 0.24);
+  background: rgba(192, 57, 43, 0.08);
+  color: #8f2318;
+}
+
+.status {
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink-soft);
+}
+
+.status-ok {
+  border-color: rgba(30, 122, 82, 0.26);
+  background: rgba(30, 122, 82, 0.09);
+  color: #145c3d;
+}
+
+.status-info {
+  border-color: rgba(23, 63, 53, 0.18);
+  background: rgba(155, 216, 242, 0.2);
+  color: var(--forest-deep);
+}
+
+.status-warn {
+  border-color: rgba(180, 83, 9, 0.26);
+  background: rgba(245, 197, 91, 0.18);
+  color: #7c3d07;
+}
+
+.status-error {
+  border-color: rgba(192, 57, 43, 0.24);
+  background: rgba(192, 57, 43, 0.08);
+  color: #8f2318;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.actions:empty {
+  display: none;
+}
+
+.actions .primary,
+.actions button {
+  min-height: 40px;
+}
+
+.facts {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.facts li {
+  position: relative;
+  padding: 11px 13px 11px 38px;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  background: rgba(247, 243, 234, 0.55);
+  color: var(--ink-soft);
+  font-size: 14px;
+}
+
+.facts li::before {
+  content: "✓";
+  position: absolute;
+  left: 13px;
+  top: 11px;
+  width: 18px;
+  height: 18px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--lime);
+  color: var(--forest-deep);
+  font-size: 11px;
+  font-weight: 900;
+}
+
+.facts strong {
+  color: var(--forest-deep);
+}
+
+.foot {
+  padding: 0 6px;
+  font-size: 12.5px;
+  color: var(--ink-mute);
+}
+
+@media (max-width: 560px) {
+  .url-row {
+    flex-direction: column;
+  }
+  .hero {
+    flex-direction: column;
+  }
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Run SaveLink automated restore drill weekly (Sunday 04:00 UTC)
+
+[Timer]
+OnCalendar=Sun *-*-* 04:00:00
+RandomizedDelaySec=30min
+Persistent=true
+Unit=savelink-restore-check.service
+
+[Install]
+WantedBy=timers.target

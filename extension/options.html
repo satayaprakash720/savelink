@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SaveLink Saver — Settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <main class="options">
+      <header class="hero">
+        <img src="icons/icon128.png" width="56" height="56" alt="" class="hero-icon" />
+        <div>
+          <p class="eyebrow">Browser extension</p>
+          <h1>SaveLink Saver settings</h1>
+          <p class="hero-sub">
+            Connect this browser to your self-hosted SaveLink site. Saving works from the toolbar,
+            the right-click menu, and the <kbd id="shortcut-label">Ctrl+Shift+S</kbd> shortcut.
+          </p>
+        </div>
+      </header>
+
+      <section class="card" aria-labelledby="site-heading">
+        <h2 id="site-heading">Your SaveLink site</h2>
+        <p class="card-sub">
+          Enter the address you use to open SaveLink (for example
+          <code>https://your-save-link.ts.net</code>). Remote addresses must use <code>https://</code>;
+          <code>http://localhost</code> is allowed for local testing.
+        </p>
+
+        <form id="site-form" novalidate>
+          <label for="site-url">SaveLink address</label>
+          <div class="url-row">
+            <input
+              id="site-url"
+              data-testid="site-url"
+              type="url"
+              inputmode="url"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="https://your-save-link.ts.net"
+              aria-describedby="site-hint"
+            />
+            <button type="submit" id="connect-button" class="primary">Connect</button>
+          </div>
+          <p id="site-hint" class="hint">
+            Connect asks your browser for permission to access <strong>only that site</strong>, then
+            checks whether it&apos;s a SaveLink server.
+          </p>
+        </form>
+
+        <p id="alert" class="alert" role="alert" hidden></p>
+        <p id="status" class="status" role="status" hidden></p>
+
+        <div class="actions">
+          <button type="button" id="open-site" class="secondary" hidden>Open SaveLink</button>
+          <button type="button" id="disconnect-button" class="danger-ghost" hidden>
+            Disconnect site
+          </button>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="how-heading">
+        <h2 id="how-heading">How it works</h2>
+        <ul class="facts">
+          <li>
+            <strong>Only the site address is stored</strong>
+            in this browser&apos;s extension storage. The extension never stores your password,
+            cookies, or browsing history.
+          </li>
+          <li>
+            <strong>Your sign-in stays in a cookie</strong>
+            managed by the browser for your SaveLink site. Sign in or out with Google, GitHub, or
+            email on the site itself — the extension simply makes requests to it.
+          </li>
+          <li>
+            <strong>One site, one permission.</strong>
+            Access is requested for your SaveLink site only, and is removed when you disconnect.
+          </li>
+          <li>
+            <strong>Quick save:</strong> press <kbd>Ctrl+Shift+S</kbd> (<kbd>⌘⇧S</kbd> on Mac) to
+            instantly save the current page to <em>Just me</em> in the background, or right-click a
+            page or link and choose <em>Save page to SaveLink</em> / <em>Save link to SaveLink</em>.
+          </li>
+          <li>
+            <strong>Customize the shortcut</strong> in your browser&apos;s extension shortcuts page
+            (Chrome/Edge: <code>chrome://extensions/shortcuts</code>, Firefox:
+            <code>about:addons</code> → gear icon → Manage Extension Shortcuts).
+          </li>
+        </ul>
+      </section>
+
+      <footer class="foot">
+        SaveLink Saver works in Chrome, Edge, and Firefox. Browser-internal pages such as
+        <code>chrome://</code> and extension store pages can&apos;t be saved.
+      </footer>
+    </main>
+
+    <script src="api.js"></script>
+    <script src="shared.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

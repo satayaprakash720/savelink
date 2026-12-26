@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# SaveLink weekly automated restore drill (savelink-restore-check.timer).
+#
+# For every provider (B2 and R2) it:
+#   1. finds the newest `permanent` restic snapshot,
+#   2. restores linknest.db + manifest.json + a deterministic sample of files
+#      into a throwaway directory,
+#   3. runs PRAGMA integrity_check, compares the DB SHA-256 and every table's
+#      row count with the manifest, cross-checks manifest files against the
+#      restored shared_files rows, and compares SHA-256 of each restored sample
+#      file with the live file on disk,
+#   4. pings the Healthchecks.io restore check (/fail on any error).
+#
+# Nothing on the live server is modified.
+set -Eeuo pipefail
+
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/savelink-backup-lib.sh"
+
+case "${1:-}" in
+  -h|--help)
+    echo "usage: savelink-restore-check" >&2
+    usage_common
+    exit 0
+    ;;
+  "") ;;
+  *) die "Unknown argument: $1 (see --help)" ;;
+esac
+
+mapfile -t PROVIDERS < <(provider_list)
+[ "${#PROVIDERS[@]}" -gt 0 ] || die "No backup providers configured (SAVELINK_BACKUP_PROVIDERS)"
+require_restic_password
+
+PING_URL="${HEALTHCHECKS_RESTORE_PING_URL:-}"
+SAMPLE_FILES="${RESTORE_CHECK_SAMPLE_FILES:-5}"
+SAMPLE_MAX_BYTES="${RESTORE_CHECK_SAMPLE_MAX_BYTES:-536870912}"
+STAGE_PERMANENT="$STAGE_ROOT/permanent"
+TMP_ROOT="$(mktemp -d "${RESTORE_CHECK_TMP_DIR:-${TMPDIR:-/tmp}}/savelink-restore-check.XXXXXX")" ||
+  die "Cannot create temporary directory"
+
+CHECK_OK=0
+cleanup() {
+  local status=$?
+  rm -rf "$TMP_ROOT" 2>/dev/null || true
+  if [ "$CHECK_OK" != "1" ]; then
+    ping_url "$PING_URL" "fail" || true
+    log "restore drill FAILED (exit $status)"
+  fi
+}
+trap cleanup EXIT
+
+ping_url "$PING_URL" "start"
+log "restore drill starting (providers: ${PROVIDERS[*]}; sample files: ${SAMPLE_FILES}, sample budget: ${SAMPLE_MAX_BYTES} bytes)"
+
+[ -d "$FILES_DIR" ] || die "Live files directory not found: $FILES_DIR"
+
+for provider in "${PROVIDERS[@]}"; do
+  work="$TMP_ROOT/$provider"
+  mkdir -p "$work"
+
+  snapshots_json="$(run_restic "$provider" snapshots --tag permanent --latest 1 --json)" ||
+    die "[$provider] could not list restic snapshots"
+  snapshot_id="$(printf '%s' "$snapshots_json" | restic_snapshot_id_from_json)" ||
+    die "[$provider] no permanent restic snapshot found"
+
+  log "[$provider] restoring latest permanent snapshot $snapshot_id"
+
+  # Pass 1: DB + manifest only, so we can read the manifest and pick samples.
+  run_restic "$provider" restore "$snapshot_id" --target "$work" \
+    --include "$STAGE_PERMANENT/linknest.db" \
+    --include "$STAGE_PERMANENT/manifest.json" >/dev/null ||
+    die "[$provider] failed to restore linknest.db + manifest"
+
+  restored_dir="$work/${STAGE_PERMANENT#/}"
+  restored_db="$restored_dir/linknest.db"
+  restored_manifest="$restored_dir/manifest.json"
+  [ -f "$restored_db" ] || die "[$provider] restored DB missing at $restored_db"
+  [ -f "$restored_manifest" ] || die "[$provider] restored manifest missing at $restored_manifest"
+
+  samples_text="$("$NODE_BIN" "$DB_TOOL" pick-samples \
+    --manifest "$restored_manifest" \
+    --max-files "$SAMPLE_FILES" \
+    --max-bytes "$SAMPLE_MAX_BYTES")" || die "[$provider] could not pick sample files"
+
+  SAMPLES=()
+  if [ -n "$samples_text" ]; then
+    mapfile -t SAMPLES <<<"$samples_text"
+  fi
+  log "[$provider] sample files to restore: ${#SAMPLES[@]}"
+
+  # Pass 2: restore the chosen sample files (plus DB/manifest again, harmless).
+  includes=(--include "$STAGE_PERMANENT/linknest.db" --include "$STAGE_PERMANENT/manifest.json")
+  verify_args=(
+    verify
+    --db "$restored_db"
+    --manifest "$restored_manifest"
+    --restored-files-dir "$restored_dir/files"
+    --live-files-dir "$FILES_DIR"
+  )
+  for name in "${SAMPLES[@]}"; do
+    [ -n "$name" ] || continue
+    includes+=(--include "$STAGE_PERMANENT/files/$name")
+    verify_args+=(--expect "$name")
+  done
+  run_restic "$provider" restore "$snapshot_id" --target "$work" "${includes[@]}" >/dev/null ||
+    die "[$provider] failed to restore sample files"
+  for name in "${SAMPLES[@]}"; do
+    [ -n "$name" ] || continue
+    [ -f "$restored_dir/files/$name" ] || die "[$provider] sample file was not restored: $name"
+  done
+
+  summary="$("$NODE_BIN" "$DB_TOOL" "${verify_args[@]}")" ||
+    die "[$provider] restore verification failed"
+  log "[$provider] verified: $summary"
+done
+
+CHECK_OK=1
+SUMMARY="SaveLink restore drill PASSED for ${PROVIDERS[*]} at $(date -u +%Y-%m-%dT%H:%M:%SZ) (integrity_check, DB SHA-256, table row counts, sample file SHA-256)"
+ping_url "$PING_URL" "" "$SUMMARY"
+log "$SUMMARY"

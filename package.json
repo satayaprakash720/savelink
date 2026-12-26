@@ -1,25 +1,55 @@
 {
-  "name": "linknest",
-  "version": "0.1.0",
+  "name": "savelink",
+  "version": "1.0.0",
   "private": true,
+  "description": "Save any link, get the key ideas, find it later, and share it with friends.",
   "scripts": {
-    "dev": "next dev --turbopack",
-    "build": "next build --turbopack",
+    "dev": "next dev",
+    "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "typecheck": "tsc --noEmit",
+    "seed": "tsx scripts/seed.ts",
+    "cleanup:files": "tsx scripts/cleanup-files.ts",
+    "index:files": "tsx scripts/index-files.ts",
+    "sqlite:prebuild": "node scripts/fetch-sqlite-prebuild.mjs",
+    "icons": "node scripts/generate-icons.mjs",
+    "extension:icons": "node scripts/generate-extension-icons.mjs",
+    "extension:build": "node scripts/build-extension.mjs --zip",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "next build && playwright test",
+    "test:extension": "node scripts/build-extension.mjs && vitest run tests/unit/extension.test.ts",
+    "test:all": "npm run test && npm run test:e2e"
   },
   "dependencies": {
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
+    "@fontsource-variable/manrope": "^5.3.2",
+    "@fontsource/noto-sans-myanmar": "^5.3.1",
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "12.11.1",
+    "cheerio": "^1.2.0",
+    "lucide-react": "^1.96.0",
+    "next": "15.5.31",
+    "openai": "^7.82.1",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "next": "15.5.31"
+    "unpdf": "^3.1.0",
+    "youtube-transcript": "^1.3.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "typescript": "^5",
-    "@types/node": "^20",
+    "@eslint/eslintrc": "^3",
+    "@playwright/test": "^1.66.1",
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.20.8",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "15.5.31",
-    "@eslint/eslintrc": "^3"
+    "sharp": "^0.35.6",
+    "tsx": "^4.23.16",
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   }
 }

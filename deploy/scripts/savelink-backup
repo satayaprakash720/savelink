@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# SaveLink offsite backup (runs every 5 minutes from savelink-backup.timer).
+#
+# Each run stages a transactionally consistent snapshot of linknest.db plus
+# uploaded files, then writes two restic snapshots to each provider (B2 + R2):
+#
+#   --tag permanent : DB snapshot + manifest + files <= LARGE_FILE_THRESHOLD_BYTES
+#                     retention: 7 daily, 4 weekly, 6 monthly
+#   --tag large     : manifest + files > threshold that are still live
+#                     (expires_at is null or in the future); retention: keep-last 2
+#                     so expired large files are dropped from history within
+#                     ~10 minutes and the bytes are pruned.
+#
+# Usage:
+#   savelink-backup            run one backup
+#   savelink-backup --init     initialise the restic repositories
+set -Eeuo pipefail
+
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/savelink-backup-lib.sh"
+
+MODE="backup"
+case "${1:-}" in
+  "") ;;
+  --init) MODE="init" ;;
+  -h|--help)
+    cat >&2 <<'EOF'
+usage: savelink-backup [--init]
+
+  (no arguments)  Stage a consistent snapshot and back it up to every provider.
+  --init          Initialise the restic repositories if they do not exist yet.
+EOF
+    usage_common
+    exit 0
+    ;;
+  *) die "Unknown argument: $1 (see --help)" ;;
+esac
+
+mapfile -t PROVIDERS < <(provider_list)
+[ "${#PROVIDERS[@]}" -gt 0 ] || die "No backup providers configured (SAVELINK_BACKUP_PROVIDERS)"
+require_restic_password
+
+mkdir -p "$RESTIC_CACHE_DIR" 2>/dev/null || true
+
+if [ "$MODE" = "init" ]; then
+  for provider in "${PROVIDERS[@]}"; do
+    if run_restic "$provider" cat config >/dev/null 2>&1; then
+      log "[$provider] repository already initialised"
+    else
+      log "[$provider] initialising restic repository"
+      run_restic "$provider" init >/dev/null || die "[$provider] restic init failed"
+    fi
+  done
+  log "restic repositories ready (${PROVIDERS[*]})"
+  exit 0
+fi
+
+PING_URL="${HEALTHCHECKS_BACKUP_PING_URL:-}"
+LOCK_FILE="${SAVELINK_BACKUP_LOCK_FILE:-/run/lock/savelink-backup.lock}"
+if command -v flock >/dev/null 2>&1; then
+  mkdir -p "$(dirname "$LOCK_FILE")" 2>/dev/null || true
+  exec 9>"$LOCK_FILE" || die "Cannot open lock file: $LOCK_FILE"
+  flock -n 9 || {
+    log "another backup is already running; skipping this run"
+    exit 0
+  }
+fi
+
+BACKUP_OK=0
+cleanup() {
+  local status=$?
+  if [ "$BACKUP_OK" != "1" ]; then
+    ping_url "$PING_URL" "fail" || true
+    log "backup FAILED (exit $status)"
+  fi
+}
+trap cleanup EXIT
+
+ping_url "$PING_URL" "start"
+log "backup starting (providers: ${PROVIDERS[*]})"
+
+[ -f "$DB_PATH" ] || die "Database not found: $DB_PATH"
+[ -d "$FILES_DIR" ] || die "Files directory not found: $FILES_DIR"
+mkdir -p "$STAGE_ROOT"
+
+STAGE_JSON="$("$NODE_BIN" "$DB_TOOL" stage \
+  --db "$DB_PATH" \
+  --files-dir "$FILES_DIR" \
+  --stage-root "$STAGE_ROOT" \
+  --threshold "$LARGE_THRESHOLD_BYTES")" || die "Failed to stage a consistent snapshot"
+log "staged: $STAGE_JSON"
+
+for provider in "${PROVIDERS[@]}"; do
+  log "[$provider] backing up permanent stream (DB snapshot + files <= threshold)"
+  run_restic "$provider" backup --host savelink --tag permanent "$STAGE_ROOT/permanent" >/dev/null ||
+    die "[$provider] permanent restic backup failed"
+  run_restic "$provider" forget --tag permanent \
+    --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune >/dev/null ||
+    die "[$provider] permanent restic forget/prune failed"
+
+  log "[$provider] backing up live large-file stream (> threshold)"
+  run_restic "$provider" backup --host savelink --tag large "$STAGE_ROOT/large" >/dev/null ||
+    die "[$provider] large-file restic backup failed"
+  run_restic "$provider" forget --tag large --keep-last 2 --prune >/dev/null ||
+    die "[$provider] large-file restic forget/prune failed"
+  log "[$provider] backup complete"
+done
+
+BACKUP_OK=1
+SUMMARY="SaveLink backup OK for ${PROVIDERS[*]} at $(date -u +%Y-%m-%dT%H:%M:%SZ): ${STAGE_JSON}"
+ping_url "$PING_URL" "" "$SUMMARY"
+log "$SUMMARY"

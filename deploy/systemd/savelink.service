@@ -1,0 +1,29 @@
+[Unit]
+Description=SaveLink Next.js server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=savelink
+Group=savelink
+WorkingDirectory=/srv/savelink/app
+EnvironmentFile=/etc/savelink/savelink.env
+# Bind to loopback only; Tailscale Funnel terminates public HTTPS and proxies
+# to http://127.0.0.1:3000. Never expose port 3000 in the Oracle security list.
+ExecStart=/usr/bin/node /srv/savelink/app/node_modules/next/dist/bin/next start -H 127.0.0.1 -p 3000
+Restart=always
+RestartSec=5
+TimeoutStartSec=60
+TimeoutStopSec=30
+KillMode=mixed
+KillSignal=SIGTERM
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/srv/savelink/data
+
+[Install]
+WantedBy=multi-user.target

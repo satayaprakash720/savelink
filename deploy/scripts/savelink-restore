@@ -1,0 +1,168 @@
+#!/usr/bin/env bash
+# SaveLink full disaster-recovery restore from restic (B2 or R2).
+#
+# Restores the latest `permanent` snapshot (consistent linknest.db + all
+# permanent files <= threshold) into a temporary directory, verifies it, then
+# installs it into the data directory. Existing data is never deleted: with
+# --force it is moved aside to <target>.retired-<timestamp>.
+#
+# Usage:
+#   savelink-restore [--provider b2|r2] [--snapshot ID] [--target DIR] [--force] [--no-stop]
+set -Eeuo pipefail
+
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/savelink-backup-lib.sh"
+
+PROVIDER="b2"
+SNAPSHOT_ID=""
+TARGET="$DATA_DIR"
+FORCE=0
+STOP_SERVICES=1
+
+usage() {
+  cat >&2 <<'EOF'
+usage: savelink-restore [options]
+
+  --provider b2|r2   Which restic repository to restore from (default: b2)
+  --snapshot ID      Snapshot id to restore (default: latest permanent snapshot)
+  --target DIR       Data directory to restore into (default: $SAVELINK_DATA_DIR)
+  --force            Move existing database/files in the target aside first
+  --no-stop          Do not stop savelink/litestream services before restoring
+  -h, --help         Show this help
+EOF
+  usage_common
+}
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --provider)
+      [ "$#" -ge 2 ] || die "--provider requires a value"
+      PROVIDER="$2"
+      shift 2
+      ;;
+    --snapshot)
+      [ "$#" -ge 2 ] || die "--snapshot requires a value"
+      SNAPSHOT_ID="$2"
+      shift 2
+      ;;
+    --target)
+      [ "$#" -ge 2 ] || die "--target requires a value"
+      TARGET="$2"
+      shift 2
+      ;;
+    --force)
+      FORCE=1
+      shift
+      ;;
+    --no-stop)
+      STOP_SERVICES=0
+      shift
+      ;;
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    *) die "Unknown argument: $1 (see --help)" ;;
+  esac
+done
+
+case "$PROVIDER" in
+  b2|r2) ;;
+  *) die "--provider must be b2 or r2 (got: $PROVIDER)" ;;
+esac
+require_restic_password
+if [ "$PROVIDER" = "b2" ]; then
+  [ -n "${RESTIC_B2_REPOSITORY:-}" ] || die "RESTIC_B2_REPOSITORY is not set"
+else
+  [ -n "${RESTIC_R2_REPOSITORY:-}" ] || die "RESTIC_R2_REPOSITORY is not set"
+fi
+
+TARGET="${TARGET%/}"
+[ -n "$TARGET" ] || die "Refusing to restore into /"
+case "$TARGET" in
+  /*) ;;
+  *) TARGET="$(pwd)/$TARGET" ;;
+esac
+TARGET_PARENT="$(dirname "$TARGET")"
+TARGET_NAME="$(basename "$TARGET")"
+
+if [ -e "$TARGET/linknest.db" ] || [ -d "$TARGET/files" ] || [ -e "$TARGET/linknest.db-wal" ]; then
+  if [ "$FORCE" != "1" ]; then
+    die "Target $TARGET already contains SaveLink data. Re-run with --force to move it aside (nothing is deleted)."
+  fi
+fi
+
+if [ "$STOP_SERVICES" = "1" ] && command -v systemctl >/dev/null 2>&1; then
+  log "stopping savelink.service and litestream.service"
+  systemctl stop savelink.service litestream.service 2>/dev/null || true
+fi
+
+WORK="$(mktemp -d "${RESTORE_TMP_DIR:-${TMPDIR:-/tmp}}/savelink-restore.XXXXXX")" ||
+  die "Cannot create temporary restore directory"
+cleanup() {
+  rm -rf "$WORK" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+if [ -z "$SNAPSHOT_ID" ]; then
+  snapshots_json="$(run_restic "$PROVIDER" snapshots --tag permanent --latest 1 --json)" ||
+    die "[$PROVIDER] could not list restic snapshots"
+  SNAPSHOT_ID="$(printf '%s' "$snapshots_json" | restic_snapshot_id_from_json)" ||
+    die "[$PROVIDER] no permanent restic snapshot found"
+fi
+
+log "[$PROVIDER] restoring snapshot $SNAPSHOT_ID into $WORK (full restic --verify)"
+run_restic "$PROVIDER" restore --verify "$SNAPSHOT_ID" --target "$WORK" >/dev/null ||
+  die "[$PROVIDER] restic restore failed"
+
+STAGE_PERMANENT="$STAGE_ROOT/permanent"
+restored_dir="$WORK/${STAGE_PERMANENT#/}"
+restored_db="$restored_dir/linknest.db"
+restored_manifest="$restored_dir/manifest.json"
+restored_files="$restored_dir/files"
+[ -f "$restored_db" ] || die "Restored DB missing at $restored_db"
+[ -f "$restored_manifest" ] || die "Restored manifest missing at $restored_manifest"
+[ -d "$restored_files" ] || die "Restored files directory missing at $restored_files"
+
+log "verifying restored database + files against the snapshot manifest"
+"$NODE_BIN" "$DB_TOOL" verify \
+  --db "$restored_db" \
+  --manifest "$restored_manifest" \
+  --restored-files-dir "$restored_files" \
+  --all-files >/dev/null ||
+  die "Restored data failed verification; nothing was installed"
+
+mkdir -p "$TARGET" "$TARGET_PARENT"
+
+if [ -e "$TARGET/linknest.db" ] || [ -d "$TARGET/files" ] || [ -e "$TARGET/linknest.db-wal" ]; then
+  RETIRED="$TARGET_PARENT/$TARGET_NAME.retired-$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir -p "$RETIRED"
+  for item in linknest.db linknest.db-wal linknest.db-shm linknest.db-journal .db-litestream files; do
+    if [ -e "$TARGET/$item" ]; then
+      mv "$TARGET/$item" "$RETIRED/"
+    fi
+  done
+  log "moved existing data aside to $RETIRED"
+fi
+
+cp -a "$restored_db" "$TARGET/linknest.db"
+rm -rf "$TARGET/files"
+cp -a "$restored_files" "$TARGET/files"
+cp -a "$restored_manifest" "$TARGET/restore-manifest.json"
+if id -u savelink >/dev/null 2>&1; then
+  chown -R savelink:savelink "$TARGET/linknest.db" "$TARGET/files" "$TARGET/restore-manifest.json"
+fi
+
+log "restore complete: snapshot $SNAPSHOT_ID ($PROVIDER) installed into $TARGET"
+log "files restored: $(find "$TARGET/files" -type f | wc -l | tr -d ' ') (files > LARGE_FILE_THRESHOLD_BYTES are not retained after expiry)"
+cat >&2 <<EOF
+Next steps:
+  1. Give Litestream a fresh replica path so the rolled-back database does not
+     mix with the old replica history: edit /etc/savelink/backup.env and set
+       LITESTREAM_PATH=linknest/recovered-$(date -u +%Y%m%dT%H%M%SZ)
+     (keep the old path in B2 until you are sure you no longer need it).
+  2. Start services:
+       systemctl start litestream savelink
+  3. Check the app:
+       curl -fsS http://127.0.0.1:3000/api/health
+     then sign in, open a few saved items, and download a file.
+EOF

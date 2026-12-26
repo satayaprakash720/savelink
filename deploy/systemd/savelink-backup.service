@@ -1,0 +1,12 @@
+[Unit]
+Description=SaveLink encrypted offsite backup every 5 minutes (restic -> B2 + R2)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/savelink/backup.env
+ExecStart=/usr/local/bin/savelink-backup
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=45min

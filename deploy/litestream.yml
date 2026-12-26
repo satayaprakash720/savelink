@@ -1,0 +1,19 @@
+# Litestream v0.5.x configuration for SaveLink.
+# Installed at /etc/litestream.yml; values in ${...} come from
+# /etc/savelink/backup.env (systemd EnvironmentFile). Replica path example:
+#   LITESTREAM_PATH=linknest/linknest.db
+# After a rollback/DR restore, change LITESTREAM_PATH to a fresh path
+# (e.g. linknest/recovered-20261226T010000Z/linknest.db) so new replication
+# history never mixes with the old replica.
+
+access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
+secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
+
+dbs:
+  - path: /srv/savelink/data/linknest.db
+    replicas:
+      - type: s3
+        bucket: ${LITESTREAM_BUCKET}
+        path: ${LITESTREAM_PATH}
+        endpoint: ${LITESTREAM_ENDPOINT}
+        force-path-style: true
