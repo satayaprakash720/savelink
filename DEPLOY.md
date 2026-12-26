@@ -71,6 +71,8 @@ ls /home/<account>/savelink
 
 The archive contains a top-level `savelink/` folder with `alwaysdata-server.cjs`, `server.js`, `backup.cjs`, `.next/`, `public/`, `node_modules/` and `native/sqlite/`.
 
+**One-command alternative** (from Git Bash / macOS / Linux, after the site exists in AlwaysData): `bash deploy/alwaysdata/deploy.sh <account>` uploads the bundle, moves the previous `savelink/` aside to `savelink.prev.<timestamp>`, extracts the new bundle, creates `savelink-data/` and stops the old site process so the next request starts the new build.
+
 To deploy an update later, build again, re-upload, then on the server:
 
 ```bash
@@ -78,6 +80,8 @@ mv /home/<account>/savelink /home/<account>/savelink.prev
 tar -xzf /home/<account>/savelink-alwaysdata.tar.gz -C /home/<account>/
 # open the site once to confirm it starts, then: rm -rf /home/<account>/savelink.prev
 ```
+
+Each previous bundle is about 70 MB unpacked and the bundle ships three native SQLite builds, so remove old `savelink.prev*` folders after a successful update to stay well inside the 1 GB disk quota.
 
 The database is stored outside the app folder at `/home/<account>/savelink-data/linknest.db` by default, so replacing `savelink/` never touches your data.
 
@@ -167,8 +171,8 @@ Keep a copy off AlwaysData too (for example in your PC's Documents folder or a p
 
 ### 0.8 What was verified locally (and what has not)
 
-- Verified locally on Windows with the staged bundle booted through `alwaysdata-server.cjs` using a test `IP`/`PORT`: `/api/health`, `/login`, `/signup` and `/manifest.webmanifest` all returned 200, and `backup.cjs` produced a verified snapshot.
-- **Not yet verified on AlwaysData itself** (no account exists yet at the time of writing): actual cold-start time, RAM use under 256 MB, link extraction on real articles/videos, and the scheduled backup task. Treat the first launch as a trial until sections 0.6–0.7 pass.
+- Verified locally on Windows with the staged bundle booted through `alwaysdata-server.cjs` using a test `IP`/`PORT`: `/api/health`, `/login`, `/signup` and `/manifest.webmanifest` all returned 200, and `backup.cjs` produced a verified snapshot. The standalone server used about **101 MB RSS / 123 MB private memory** after those page loads, leaving roughly half of the 256 MB AlwaysData Free allowance for request work — parsing a large page could spike above that, so watch memory in **Advanced → Processes**.
+- **Not yet verified on AlwaysData itself** (no account exists yet at the time of writing): actual cold-start time, RAM use under 256 MB on real traffic, link extraction on real articles/videos, and the scheduled backup task. Treat the first launch as a trial until sections 0.6–0.7 pass.
 - If AlwaysData's 256 MB RAM or idle stops get in the way, fall back to Option B (Oracle Always Free) or Option C (your PC + Tailscale Funnel, which needs the PC on).
 
 ### 0.9 Fallback — your PC + Tailscale Funnel
