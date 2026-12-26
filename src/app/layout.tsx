@@ -8,7 +8,7 @@ import "./globals.css";
 import "./app.css";
 import "./detail.css";
 import "./recall.css";
-import "./files.css";
+import "./quick-save.css";
 import { PwaRegister } from "@/components/PwaRegister";
 import { ToastProvider } from "@/components/Toast";
 

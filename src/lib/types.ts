@@ -43,17 +43,6 @@ export type FriendRequest = {
 export type Friend = FriendProfile & {
   friendsSince: string;
   itemCount: number;
-  fileCount: number;
-};
-
-export type FriendFile = {
-  id: string;
-  name: string;
-  mimeType: string;
-  sizeBytes: number;
-  expiresAt: string | null;
-  createdAt: string;
-  completedAt: string | null;
 };
 
 export type FriendsOverview = {
@@ -174,16 +163,12 @@ export type WebSearchProvider = "google" | "duckduckgo";
 export type AssistantSource = {
   /** Citation ref used in answers, e.g. "S1". */
   ref: string;
-  kind: "item" | "file";
+  kind: "item";
   title: string;
   snippet: string;
   /** Internal item id when the source is a saved link. */
-  itemId?: string;
-  /** Internal file id when the source is an uploaded file. */
-  fileId?: string;
-  /** 1-based page number for PDFs; null for other text files and links. */
-  page?: number | null;
-  /** In-app link to open the source item, or the authenticated file download. */
+  itemId: string;
+  /** In-app link to open the source item. */
   href: string;
 };
 
@@ -226,32 +211,4 @@ export type AssistantResponse = {
   coach?: AssistantCoachPlan;
   /** Which public search provider supplied the web picks, when any. */
   webProvider?: WebSearchProvider;
-};
-
-export type FileStatus = "uploading" | "complete";
-
-export type StoredFile = {
-  id: string;
-  userId: string;
-  name: string;
-  mimeType: string;
-  sizeBytes: number;
-  chunkSize: number;
-  totalChunks: number;
-  uploadedBytes: number;
-  status: FileStatus;
-  shareToken: string | null;
-  expiresAt: string | null;
-  createdAt: string;
-  completedAt: string | null;
-};
-
-export type SharedFilePublic = {
-  id: string;
-  name: string;
-  mimeType: string;
-  sizeBytes: number;
-  expiresAt: string | null;
-  createdAt: string;
-  uploaderName: string;
 };

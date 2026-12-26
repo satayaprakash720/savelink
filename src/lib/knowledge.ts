@@ -1,32 +1,24 @@
-import { aiEmbed, isAiConfigured } from "@/lib/ai";
-import { getDb, nowIso } from "@/lib/db";
-import { chunkText, waitForUserIndexing } from "@/lib/file-index";
-import { cosineSimilarity, searchItems, tokenizeQuery } from "@/lib/search";
+import { searchItems, tokenizeQuery } from "@/lib/search";
 import type { AssistantSource, Item } from "@/lib/types";
 
 /**
  * Retrieval + local extractive answering for "Ask Your Nest".
  *
- * Sources are limited to what the asking user can already access:
- * - file passages: only the user's own ready/partial, completed, non-expired files
- * - saved links: the existing accessible-items rules (personal + joined groups)
- *
- * Public share tokens are never consulted here, so share links cannot leak
- * passages. Semantic scores are added only when embeddings exist.
+ * Sources are limited to what the asking user can already access: their own
+ * saved links plus links in groups they belong to. The existing accessible-item
+ * rules in `searchItems` are the single source of truth for visibility.
  */
 
 export type KnowledgePassage = {
   /** Citation ref used in answers, e.g. "S1". */
   ref: string;
-  kind: "item" | "file";
+  kind: "item";
   sourceId: string;
   title: string;
-  page: number | null;
   content: string;
   href: string;
   score: number;
   lexicalScore: number;
-  semanticScore: number | null;
 };
 
 export type KnowledgeResult = {
@@ -37,22 +29,16 @@ export type KnowledgeResult = {
 export type RetrieveKnowledgeOptions = {
   maxPassages?: number;
   maxPerSource?: number;
-  useSemantic?: boolean;
-  /** Test hook: override how the question is embedded. */
-  embedQuery?: (query: string) => Promise<number[] | null>;
-  /** How long to wait for recently uploaded files to finish indexing. */
-  waitMs?: number;
   /** Skip link retrieval (used by focused tests). */
   includeLinks?: boolean;
 };
 
 const DEFAULT_MAX_PASSAGES = 8;
 const DEFAULT_MAX_PER_SOURCE = 2;
-const DEFAULT_WAIT_MS = 2500;
-const MAX_FILE_PASSAGES_SCANNED = 2500;
 const MAX_LINK_ITEMS = 12;
 const MAX_LINK_PASSAGES_PER_ITEM = 3;
 const TRANSCRIPT_PAGE_CHARS = 1000;
+const TRANSCRIPT_OVERLAP_CHARS = 150;
 
 /** Words that frame a question but carry no topical signal. */
 const QUESTION_FILLER_WORDS = new Set([
@@ -107,41 +93,14 @@ function titleLexical(title: string, tokens: string[]): number {
 }
 
 type Candidate = {
-  kind: "item" | "file";
+  kind: "item";
   sourceId: string;
   title: string;
-  page: number | null;
   content: string;
   href: string;
   lexical: number;
-  embedding: number[] | null;
   order: number;
 };
-
-type FilePassageRow = {
-  file_id: string;
-  page: number | null;
-  content: string;
-  embedding: string | null;
-  name: string;
-};
-
-function parseEmbedding(raw: string | null): number[] | null {
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (
-      Array.isArray(parsed) &&
-      parsed.length > 0 &&
-      parsed.every((value) => typeof value === "number" && Number.isFinite(value))
-    ) {
-      return parsed as number[];
-    }
-  } catch {
-    // A malformed legacy embedding simply means lexical-only for this passage.
-  }
-  return null;
-}
 
 function clipAroundTokens(text: string, tokens: string[], maxChars: number): string {
   const clean = text.replace(/\s+/g, " ").trim();
@@ -172,12 +131,71 @@ function clipAroundTokens(text: string, tokens: string[], maxChars: number): str
   return `${start > 0 ? "…" : ""}${slice}${end < clean.length ? "…" : ""}`;
 }
 
+function findChunkBreak(text: string, start: number, targetEnd: number): number {
+  const hardEnd = Math.min(text.length, targetEnd);
+  const lower = Math.min(hardEnd, start + Math.max(120, Math.floor((hardEnd - start) * 0.55)));
+  const windowText = text.slice(lower, hardEnd);
+  for (const separator of ["\n\n", "\n", ". ", "? ", "! ", "; ", " "]) {
+    const index = windowText.lastIndexOf(separator);
+    if (index >= 0) {
+      return lower + index + (separator === " " ? 0 : separator.length);
+    }
+  }
+  return hardEnd;
+}
+
+/**
+ * Splits text into overlapping windows of roughly `targetChars` characters,
+ * preferring paragraph, line, sentence and word boundaries in that order.
+ */
+function chunkText(
+  raw: string,
+  options: { targetChars?: number; overlapChars?: number } = {},
+): string[] {
+  const target = Math.max(120, Math.floor(options.targetChars ?? TRANSCRIPT_PAGE_CHARS));
+  const overlap = Math.max(
+    0,
+    Math.min(
+      Math.floor(options.overlapChars ?? TRANSCRIPT_OVERLAP_CHARS),
+      Math.floor(target / 3),
+    ),
+  );
+  const cleaned = raw
+    .replace(/\r\n?/g, "\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  if (!cleaned) return [];
+
+  const chunks: string[] = [];
+  let start = 0;
+  while (start < cleaned.length) {
+    const end =
+      start + target >= cleaned.length
+        ? cleaned.length
+        : findChunkBreak(cleaned, start, start + target);
+    const chunk = cleaned.slice(start, end).trim();
+    if (chunk) chunks.push(chunk);
+    if (end >= cleaned.length) break;
+
+    let next = Math.max(end - overlap, start + 1);
+    if (next > 0 && next < end && !/\s/.test(cleaned[next - 1] ?? "")) {
+      const space = cleaned.indexOf(" ", next);
+      const newline = cleaned.indexOf("\n", next);
+      const candidates = [space, newline].filter((index) => index >= 0 && index < end - 40);
+      if (candidates.length > 0) next = Math.min(...candidates) + 1;
+    }
+    start = Math.max(next, start + 1);
+  }
+  return chunks;
+}
+
 /** Windowed transcript passages that contain at least one question term. */
 function transcriptPassages(item: Item, tokens: string[]): string[] {
   if (!item.transcript) return [];
   const windows = chunkText(item.transcript, {
     targetChars: TRANSCRIPT_PAGE_CHARS,
-    overlapChars: 150,
+    overlapChars: TRANSCRIPT_OVERLAP_CHARS,
   });
   return windows
     .map((content) => ({ content, score: contentLexical(content, tokens) }))
@@ -218,11 +236,9 @@ function buildLinkCandidates(item: Item, tokens: string[], startOrder: number): 
       kind: "item",
       sourceId: item.id,
       title,
-      page: null,
       content: piece.content,
       href,
       lexical,
-      embedding: null,
       order: startOrder + candidates.length,
     });
   }
@@ -240,11 +256,9 @@ function buildLinkCandidates(item: Item, tokens: string[], startOrder: number): 
         kind: "item",
         sourceId: item.id,
         title,
-        page: null,
         content: combined,
         href,
         lexical: 1 + titleScore,
-        embedding: null,
         order: startOrder - 1,
       });
     }
@@ -255,92 +269,10 @@ function buildLinkCandidates(item: Item, tokens: string[], startOrder: number): 
     .slice(0, MAX_LINK_PASSAGES_PER_ITEM);
 }
 
-function loadFilePassageCandidates(
-  userId: string,
-  tokens: string[],
-  includeEmbedding: boolean,
-  startOrder: number,
-): Candidate[] {
-  const db = getDb();
-  const now = nowIso();
-  const rows = db
-    .prepare(
-      `SELECT p.file_id, p.page, p.content,
-              ${includeEmbedding ? "p.embedding" : "NULL AS embedding"},
-              f.name
-       FROM file_passages p
-       JOIN file_index_status s ON s.file_id = p.file_id
-       JOIN shared_files f ON f.id = p.file_id
-       WHERE p.user_id = ?
-         AND f.user_id = ?
-         AND s.status IN ('ready', 'partial')
-         AND f.status = 'complete'
-         AND (f.expires_at IS NULL OR f.expires_at > ?)
-       ORDER BY f.created_at DESC, p.chunk_index ASC
-       LIMIT ?`,
-    )
-    .all(userId, userId, now, MAX_FILE_PASSAGES_SCANNED) as FilePassageRow[];
-
-  return rows.map((row, index) => {
-    const title = row.name;
-    const lexical =
-      contentLexical(row.content, tokens) + titleLexical(title, tokens);
-    return {
-      kind: "file",
-      sourceId: row.file_id,
-      title,
-      page: row.page,
-      content: row.content,
-      href: `/api/files/${row.file_id}/download`,
-      lexical,
-      embedding: includeEmbedding ? parseEmbedding(row.embedding) : null,
-      order: startOrder + index,
-    };
-  });
-}
-
-type ScoredCandidate = Candidate & {
-  score: number;
-  semantic: number | null;
-};
-
-function scoreCandidates(
-  candidates: Candidate[],
-  queryEmbedding: number[] | null,
-): ScoredCandidate[] {
-  const maxLexical = candidates.reduce((max, candidate) => Math.max(max, candidate.lexical), 0);
-  const scored: ScoredCandidate[] = [];
-
-  for (const candidate of candidates) {
-    const lexNorm = maxLexical > 0 ? candidate.lexical / maxLexical : 0;
-    let score =
-      candidate.lexical > 0 && maxLexical > 0 ? 0.9 + lexNorm * 0.9 : 0;
-    let semantic: number | null = null;
-
-    if (queryEmbedding && candidate.embedding && candidate.embedding.length > 0) {
-      const similarity = cosineSimilarity(queryEmbedding, candidate.embedding);
-      if (similarity !== null) {
-        const semanticNorm = Math.max(0, Math.min(1, (similarity - 0.18) / 0.72));
-        const includeBySemantic = similarity >= 0.34;
-        if (candidate.lexical > 0 || includeBySemantic) {
-          score += semanticNorm * 1.1;
-          semantic = semanticNorm;
-        }
-      }
-    }
-
-    if (score > 0) {
-      scored.push({ ...candidate, score, semantic });
-    }
-  }
-
-  return scored.sort((a, b) => b.score - a.score || a.order - b.order);
-}
-
 /**
- * Retrieves the most relevant passages for a question across the user's files
- * and saved links, keeping at most `maxPerSource` passages per source and
- * numbering the merged result S1…Sn.
+ * Retrieves the most relevant passages for a question across the user's saved
+ * links, keeping at most `maxPerSource` passages per link and numbering the
+ * merged result S1…Sn.
  */
 export async function retrieveKnowledge(
   userId: string,
@@ -353,31 +285,20 @@ export async function retrieveKnowledge(
   const maxPassages = Math.max(1, Math.min(options.maxPassages ?? DEFAULT_MAX_PASSAGES, 12));
   const maxPerSource = Math.max(1, options.maxPerSource ?? DEFAULT_MAX_PER_SOURCE);
   const tokens = questionTokens(cleanQuestion);
-  const semanticWanted = options.useSemantic !== false;
 
-  // Give files uploaded moments ago a brief chance to finish indexing, and
-  // backfill older completed files that predate the indexer.
-  const waitMs = options.waitMs ?? DEFAULT_WAIT_MS;
-  if (waitMs > 0) {
-    try {
-      await waitForUserIndexing(userId, waitMs);
-    } catch (error) {
-      console.warn("[knowledge] Indexing wait skipped:", (error as Error).message);
-    }
-  }
-
-  let order = 0;
-  const fileCandidates = loadFilePassageCandidates(userId, tokens, semanticWanted, order);
-  order += fileCandidates.length;
-
-  const linkCandidates: Candidate[] = [];
+  const candidates: Candidate[] = [];
   if (options.includeLinks !== false) {
     try {
       const linkQuery = tokens.join(" ") || cleanQuestion;
-      const links = await searchItems(userId, { q: linkQuery, limit: MAX_LINK_ITEMS, useSemantic: false });
+      const links = await searchItems(userId, {
+        q: linkQuery,
+        limit: MAX_LINK_ITEMS,
+        useSemantic: false,
+      });
+      let order = 0;
       for (const item of links.items) {
         const built = buildLinkCandidates(item, tokens, order);
-        linkCandidates.push(...built);
+        candidates.push(...built);
         order += built.length;
       }
     } catch (error) {
@@ -385,66 +306,46 @@ export async function retrieveKnowledge(
     }
   }
 
-  const candidates = [...fileCandidates, ...linkCandidates];
   if (candidates.length === 0) return { passages: [], sources: [] };
 
-  let queryEmbedding: number[] | null = null;
-  const anyEmbedding = candidates.some(
-    (candidate) => candidate.embedding && candidate.embedding.length > 0,
-  );
-  if (semanticWanted && anyEmbedding && cleanQuestion.length >= 2) {
-    try {
-      if (options.embedQuery) {
-        queryEmbedding = await options.embedQuery(cleanQuestion);
-      } else if (isAiConfigured()) {
-        queryEmbedding = await aiEmbed(cleanQuestion);
-      }
-    } catch (error) {
-      console.warn(
-        "[knowledge] Semantic retrieval unavailable, using keywords only:",
-        (error as Error).message,
-      );
-      queryEmbedding = null;
-    }
-  }
-
-  const scored = scoreCandidates(candidates, queryEmbedding);
+  const maxLexical = candidates.reduce((max, candidate) => Math.max(max, candidate.lexical), 0);
+  const scored = candidates
+    .filter((candidate) => candidate.lexical > 0)
+    .map((candidate) => ({
+      ...candidate,
+      score: maxLexical > 0 ? 0.9 + (candidate.lexical / maxLexical) * 0.9 : 0,
+    }))
+    .sort((a, b) => b.score - a.score || a.order - b.order);
 
   // Diverse merge: top passages overall, never more than maxPerSource from a
-  // single file or saved link.
+  // single saved link.
   const perSource = new Map<string, number>();
-  const chosen: ScoredCandidate[] = [];
+  const chosen: typeof scored = [];
   for (const candidate of scored) {
     if (chosen.length >= maxPassages) break;
-    const sourceKey = `${candidate.kind}:${candidate.sourceId}`;
-    const count = perSource.get(sourceKey) ?? 0;
+    const count = perSource.get(candidate.sourceId) ?? 0;
     if (count >= maxPerSource) continue;
-    perSource.set(sourceKey, count + 1);
+    perSource.set(candidate.sourceId, count + 1);
     chosen.push(candidate);
   }
 
   const passages: KnowledgePassage[] = chosen.map((candidate, index) => ({
     ref: `S${index + 1}`,
-    kind: candidate.kind,
+    kind: "item",
     sourceId: candidate.sourceId,
     title: candidate.title,
-    page: candidate.page,
     content: candidate.content,
     href: candidate.href,
     score: candidate.score,
     lexicalScore: candidate.lexical,
-    semanticScore: candidate.semantic,
   }));
 
   const sources: AssistantSource[] = passages.map((passage) => ({
     ref: passage.ref,
-    kind: passage.kind,
+    kind: "item",
     title: passage.title,
     snippet: clipAroundTokens(passage.content, tokens, 220),
-    page: passage.kind === "file" ? passage.page : null,
-    ...(passage.kind === "item"
-      ? { itemId: passage.sourceId }
-      : { fileId: passage.sourceId }),
+    itemId: passage.sourceId,
     href: passage.href,
   }));
 
@@ -457,20 +358,14 @@ export async function retrieveKnowledge(
  */
 export function composeLocalAnswer(question: string, passages: KnowledgePassage[]): string {
   if (passages.length === 0) {
-    return "I couldn't find anything about that in your saved links, videos, or files yet.";
+    return "I couldn't find anything about that in your saved links yet.";
   }
 
   const tokens = questionTokens(question);
   const top = passages.slice(0, 3);
   const lines = top.map((passage) => {
     const snippet = clipAroundTokens(passage.content, tokens, 260);
-    const where =
-      passage.kind === "file"
-        ? passage.page
-          ? `${passage.title}, p. ${passage.page}`
-          : passage.title
-        : passage.title;
-    return `• “${snippet}” — ${where} [${passage.ref}]`;
+    return `• “${snippet}” — ${passage.title} [${passage.ref}]`;
   });
   const intro =
     top.length === 1

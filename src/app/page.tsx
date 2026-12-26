@@ -454,8 +454,8 @@ export default async function LandingPage() {
                   <h3>Nest sees what you know — and what to learn next</h3>
                   <p>
                     Ask <em>&ldquo;I want to improve my knowledge in UI design&rdquo;</em> and Nest
-                    reads your saved links, notes and files, then maps your strengths, the gaps
-                    worth closing and one clear next step.
+                    reads your saved links and notes, then maps your strengths, the gaps worth
+                    closing and one clear next step.
                   </p>
                   <ul className="bento-checks">
                     <li>

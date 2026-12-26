@@ -35,28 +35,10 @@ for (const suffix of ["", "-wal", "-shm", "-journal"]) {
   fs.rmSync(`${dbAbsolute}${suffix}`, { force: true });
 }
 
-// Isolated upload storage for E2E runs, recreated from scratch every time.
-const storageRelative = process.env.E2E_FILE_STORAGE_DIR ?? "./data/e2e-files";
-const storageAbsolute = path.isAbsolute(storageRelative)
-  ? storageRelative
-  : path.join(root, storageRelative);
-if (!storageAbsolute.startsWith(root) && process.env.E2E_ALLOW_EXTERNAL_DB !== "true") {
-  console.error(`Refusing to reset storage outside the project: ${storageAbsolute}`);
-  process.exit(1);
-}
-fs.rmSync(storageAbsolute, { recursive: true, force: true });
-fs.mkdirSync(storageAbsolute, { recursive: true });
-
 const env = {
   ...process.env,
   NODE_ENV: "production",
   DATABASE_PATH: dbRelative,
-  FILE_STORAGE_DIR: storageRelative,
-  // Keep E2E files small but still exercise multi-chunk uploads, expiring
-  // "large" files and permanent files using the real production code paths.
-  LARGE_FILE_THRESHOLD_BYTES: process.env.E2E_LARGE_FILE_THRESHOLD_BYTES ?? "1048576",
-  UPLOAD_CHUNK_SIZE_BYTES: process.env.E2E_UPLOAD_CHUNK_SIZE_BYTES ?? "262144",
-  LARGE_FILE_TTL_MS: process.env.E2E_LARGE_FILE_TTL_MS ?? "259200000",
   ALLOW_PRIVATE_URLS: "true",
   OPENAI_API_KEY: "",
   ASSISTANT_WEB_SEARCH: "false",

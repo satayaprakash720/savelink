@@ -61,19 +61,11 @@ function getFriendshipRow(first: string, second: string): FriendshipRow | undefi
     .get(low, high) as FriendshipRow | undefined;
 }
 
-function getFriendCounts(friendId: string, now: string): { itemCount: number; fileCount: number } {
-  const db = getDb();
-  const itemRow = db
+function getFriendItemCount(friendId: string): number {
+  const row = getDb()
     .prepare("SELECT COUNT(*) AS count FROM items WHERE user_id = ? AND group_id IS NULL")
     .get(friendId) as { count: number };
-  const fileRow = db
-    .prepare(
-      `SELECT COUNT(*) AS count FROM shared_files
-       WHERE user_id = ? AND status = 'complete'
-         AND (expires_at IS NULL OR expires_at > ?)`,
-    )
-    .get(friendId, now) as { count: number };
-  return { itemCount: itemRow.count, fileCount: fileRow.count };
+  return row.count;
 }
 
 /** True only when both accounts have an accepted mutual friendship. */
@@ -98,7 +90,7 @@ export function getAcceptedFriend(viewerId: string, friendId: string): Friend | 
   return {
     ...toFriendProfile(row),
     friendsSince: friendship.accepted_at ?? friendship.created_at,
-    ...getFriendCounts(friendId, nowIso()),
+    itemCount: getFriendItemCount(friendId),
   };
 }
 
@@ -117,7 +109,6 @@ export function listFriendsOverview(userId: string): FriendsOverview {
     )
     .all(userId, userId, userId) as OverviewRow[];
 
-  const now = nowIso();
   const friends: Friend[] = [];
   const incoming: FriendRequest[] = [];
   const outgoing: FriendRequest[] = [];
@@ -133,7 +124,7 @@ export function listFriendsOverview(userId: string): FriendsOverview {
       friends.push({
         ...profile,
         friendsSince: row.accepted_at ?? row.created_at,
-        ...getFriendCounts(profile.id, now),
+        itemCount: getFriendItemCount(profile.id),
       });
     } else if (row.requested_by_id === userId) {
       outgoing.push({ user: profile, direction: "outgoing", createdAt: row.created_at });

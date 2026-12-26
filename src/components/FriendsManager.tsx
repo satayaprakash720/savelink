@@ -184,7 +184,7 @@ export function FriendsManager({
         <div>
           <p className="eyebrow">Your circle</p>
           <h1>Friends</h1>
-          <p className="page-sub">Follow people you learn from and browse each other&apos;s saved links, notes and files.</p>
+          <p className="page-sub">Follow people you learn from and browse each other&apos;s saved links and notes.</p>
         </div>
       </header>
 
@@ -303,7 +303,7 @@ export function FriendsManager({
           </form>
         )}
         <p className="friend-privacy-note">
-          Friends can browse each other&apos;s links, notes, and files — read-only.
+          Friends can browse each other&apos;s links and notes — read-only.
         </p>
       </section>
 
@@ -440,10 +440,6 @@ export function FriendsManager({
                   <div>
                     <strong>{friend.itemCount}</strong>
                     <span>{friend.itemCount === 1 ? "saved link" : "saved links"}</span>
-                  </div>
-                  <div>
-                    <strong>{friend.fileCount}</strong>
-                    <span>{friend.fileCount === 1 ? "file" : "files"}</span>
                   </div>
                 </div>
 

@@ -1,6 +1,4 @@
-import fs from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { makeTestPdf } from "../fixtures/pdf";
 
 const PORT = process.env.E2E_PORT ?? "3100";
 const BASE_URL = process.env.E2E_BASE_URL ?? `http://127.0.0.1:${PORT}`;
@@ -561,97 +559,38 @@ test("Nest learning coach: builds a knowledge check-in from Home and the library
   );
 });
 
-test("Ask Your Nest: answers from an uploaded text file and PDF with sources and a working download", async ({
+test("Ask Your Nest: answers from saved links with clickable sources and stays honest on misses", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await signup(page, "Ask File Owner", emailFor("askfiles"));
-  await page.goto("/app/files");
-
-  const notesText =
-    "Photosynthesis converts light energy into chemical energy. Chlorophyll absorbs red and blue light inside the thylakoid membrane. The Calvin cycle fixes carbon dioxide into glucose.";
-  const notesBuffer = Buffer.from(notesText, "utf8");
-  await page.getByTestId("file-upload-input").setInputFiles({
-    name: "photosynthesis-notes.txt",
-    mimeType: "text/plain",
-    buffer: notesBuffer,
-  });
-  const notesCard = page.locator('[data-testid="file-card"]', {
-    hasText: "photosynthesis-notes.txt",
-  });
-  await expect(notesCard).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("upload-task")).toHaveCount(0);
-  const notesFileId = (await notesCard.getAttribute("data-file-id")) ?? "";
-  expect(notesFileId).toBeTruthy();
-
-  const pdfBuffer = makeTestPdf([
-    "Mitochondria produce ATP through cellular respiration in eukaryotic cells.",
-    "The citric acid cycle takes place in the mitochondrial matrix and releases carbon dioxide.",
-  ]);
-  await page.getByTestId("file-upload-input").setInputFiles({
-    name: "lab-report.pdf",
-    mimeType: "application/pdf",
-    buffer: pdfBuffer,
-  });
-  const pdfCard = page.locator('[data-testid="file-card"]', { hasText: "lab-report.pdf" });
-  await expect(pdfCard).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("upload-task")).toHaveCount(0);
-  const pdfFileId = (await pdfCard.getAttribute("data-file-id")) ?? "";
-  expect(pdfFileId).toBeTruthy();
+  await signup(page, "Ask Link Owner", emailFor("asklinks"));
+  const itemId = await quickAdd(
+    page,
+    fixtureUrl("article"),
+    "My note: attention residue makes work feel harder. Protect attention with one ninety minute focus block.",
+  );
+  await expect(detailStatus(page)).toContainText("Summary ready");
 
   await page.getByTestId("assistant-launcher").click();
   await expect(page.getByTestId("assistant-panel")).toBeVisible();
-  await expect(page.getByTestId("assistant-panel")).toContainText("Links, videos & files");
+  await expect(page.getByTestId("assistant-panel")).toContainText("Links & videos");
   await expect(page.getByTestId("assistant-input")).toHaveAttribute(
     "placeholder",
-    /Ask about your links, videos, and files/,
+    /Ask about your saved links and videos/,
   );
 
-  // Text file answer (local extractive path; the E2E server has no API key).
-  await askNest(page, "What does chlorophyll absorb?");
-  const textReply = page.getByTestId("assistant-reply").last();
-  await expect(textReply).toContainText("Chlorophyll absorbs red and blue light");
-  await expect(textReply).toContainText("photosynthesis-notes.txt");
-  await expect(textReply).toContainText("[S1]");
-  const textSources = textReply.getByTestId("assistant-sources");
-  await expect(textSources).toBeVisible();
-  const textSource = textSources
-    .getByTestId("assistant-source")
-    .filter({ hasText: "photosynthesis-notes.txt" });
-  await expect(textSource).toHaveCount(1);
-  await expect(textSource.getByTestId("assistant-source-file")).toContainText(
-    "photosynthesis-notes.txt",
-  );
-  await expect(textSource).toContainText("Chlorophyll absorbs red and blue light");
-  await expect(textSource).not.toContainText("· p.");
-
-  const downloadLink = textSource.getByTestId("assistant-source-download");
-  await expect(downloadLink).toBeVisible();
-  const downloadHref = (await downloadLink.getAttribute("href")) ?? "";
-  expect(downloadHref).toBe(`/api/files/${notesFileId}/download`);
-  const downloadResponse = await page.request.get(`${BASE_URL}${downloadHref}`);
-  expect(downloadResponse.status()).toBe(200);
-  expect(downloadResponse.headers()["content-disposition"]).toContain("photosynthesis-notes.txt");
-  expect(Buffer.from(await downloadResponse.body()).equals(notesBuffer)).toBe(true);
-
-  // PDF answer cites the matching page number.
-  await askNest(page, "Where does the citric acid cycle take place in the PDF?");
-  const pdfReply = page.getByTestId("assistant-reply").last();
-  await expect(pdfReply).toContainText("lab-report.pdf, p. 2");
-  await expect(pdfReply).toContainText("citric acid cycle");
-  await expect(pdfReply).toContainText("[S1]");
-  const pdfSources = pdfReply.getByTestId("assistant-sources");
-  await expect(pdfSources).toBeVisible();
-  const pdfSource = pdfSources.getByTestId("assistant-source").first();
-  await expect(pdfSource).toHaveAttribute("data-source-kind", "file");
-  await expect(pdfSource.getByTestId("assistant-source-file")).toContainText(
-    "lab-report.pdf · p. 2",
-  );
-  await expect(pdfSource).toContainText("mitochondrial matrix");
-  await expect(pdfSource.getByTestId("assistant-source-download")).toHaveAttribute(
-    "href",
-    `/api/files/${pdfFileId}/download`,
-  );
+  // Local extractive answer grounded in the saved link's note (no API key in E2E).
+  await askNest(page, "What is attention residue?");
+  const reply = page.getByTestId("assistant-reply").last();
+  await expect(reply).toContainText("attention residue");
+  await expect(reply).toContainText("[S1]");
+  const sources = reply.getByTestId("assistant-sources");
+  await expect(sources).toBeVisible();
+  const source = sources.getByTestId("assistant-source").first();
+  await expect(source).toHaveAttribute("data-source-kind", "item");
+  const sourceLink = source.getByTestId("assistant-source-item");
+  await expect(sourceLink).toContainText("Deep Work: How Focus Builds Better Results");
+  await expect(sourceLink).toHaveAttribute("href", `/app/item/${itemId}`);
 
   // A question nothing in the library answers stays honest and shows no sources.
   await askNest(page, "What is the recipe for chocolate cake?");
@@ -890,7 +829,7 @@ test("groups: invite codes, shared visibility, permissions, removal and deletion
   }
 });
 
-test("friends: requests, read-only mutual library links/notes/files, and revocation", async ({
+test("friends: requests, read-only mutual library links and notes, and revocation", async ({
   browser,
 }) => {
   const ownerContext = await browser.newContext({ baseURL: BASE_URL });
@@ -902,25 +841,10 @@ test("friends: requests, read-only mutual library links/notes/files, and revocat
     const ownerNote = "Friend-visible note: northstar reminder.";
     const friendNote = "Bob's note for Alice: bake on Sunday.";
 
-    // Owner signs up, saves a personal link with a private note, and uploads a file.
+    // Owner signs up and saves a personal link with a private note.
     const owner = await signup(ownerPage, "Owner Ada", emailFor("friend-owner"));
     const ownerItemId = await quickAdd(ownerPage, fixtureUrl("article"), ownerNote);
     await expect(detailStatus(ownerPage)).toContainText("Summary ready");
-
-    await ownerPage.goto("/app/files");
-    const sharedBytes = Buffer.from("A file shared read-only with accepted friends.", "utf8");
-    await ownerPage.getByTestId("file-upload-input").setInputFiles({
-      name: "friends-shared.txt",
-      mimeType: "text/plain",
-      buffer: sharedBytes,
-    });
-    const ownerFileCard = ownerPage.locator('[data-testid="file-card"]', {
-      hasText: "friends-shared.txt",
-    });
-    await expect(ownerFileCard).toBeVisible({ timeout: 30_000 });
-    await expect(ownerPage.getByTestId("upload-task")).toHaveCount(0);
-    const ownerFileId = (await ownerFileCard.getAttribute("data-file-id")) ?? "";
-    expect(ownerFileId).toBeTruthy();
 
     // Friend signs up and sends a request by the auto-generated username.
     const friend = await signup(friendPage, "Friend Maya", emailFor("friend-maya"));
@@ -950,10 +874,6 @@ test("friends: requests, read-only mutual library links/notes/files, and revocat
     const pendingPage = await friendPage.goto(`/app/friends/${ownerId}`);
     expect(pendingPage?.status()).toBe(404);
     expect((await friendPage.request.get(`/api/friends/${ownerId}/items`)).status()).toBe(404);
-    expect(
-      (await friendPage.request.get(`/api/friends/${ownerId}/files/${ownerFileId}/download`))
-        .status(),
-    ).toBe(404);
     expect((await friendPage.request.get(`/api/items/${ownerItemId}`)).status()).toBe(404);
 
     // Owner sees the incoming request and accepts it.
@@ -982,7 +902,7 @@ test("friends: requests, read-only mutual library links/notes/files, and revocat
     await expect(friendCard).toContainText(`@${friend.username}`);
     await expect(ownerPage.getByTestId("own-username")).toContainText(`@${owner.username}`);
 
-    // Friend can now browse the owner's read-only library: links, note and file.
+    // Friend can now browse the owner's read-only library: links and notes.
     const friendLibraryResponse = await friendPage.goto(`/app/friends/${ownerId}`);
     expect(friendLibraryResponse?.status()).toBe(200);
     await expect(friendPage.locator(".group-hero h1")).toHaveText("Owner Ada");
@@ -993,16 +913,6 @@ test("friends: requests, read-only mutual library links/notes/files, and revocat
     await expect(friendPage.getByTestId("item-card")).toContainText(
       "Deep Work: How Focus Builds Better Results",
     );
-    const friendFileCard = friendPage.locator('[data-testid="friend-file-card"]', {
-      hasText: "friends-shared.txt",
-    });
-    await expect(friendFileCard).toHaveCount(1);
-    const downloadLink = friendFileCard.getByTestId("friend-file-download");
-    const downloadHref = await downloadLink.getAttribute("href");
-    expect(downloadHref).toBe(`/api/friends/${ownerId}/files/${ownerFileId}/download`);
-    const downloadResponse = await friendPage.request.get(downloadHref ?? "");
-    expect(downloadResponse.status()).toBe(200);
-    expect((await downloadResponse.body()).equals(sharedBytes)).toBe(true);
 
     // Searching the friend's library matches the owner's private note.
     const [friendSearchResponse] = await Promise.all([
@@ -1032,7 +942,7 @@ test("friends: requests, read-only mutual library links/notes/files, and revocat
       `/app/friends/${ownerId}`,
     );
 
-    // Friends remain read-only at the API, and the owner-only file route stays blocked.
+    // Friends remain read-only at the API.
     expect(
       (
         await friendPage.request.patch(`/api/items/${ownerItemId}`, {
@@ -1044,8 +954,6 @@ test("friends: requests, read-only mutual library links/notes/files, and revocat
     expect(
       (await friendPage.request.post(`/api/items/${ownerItemId}/reprocess`)).status(),
     ).toBe(403);
-    expect((await friendPage.request.get(`/api/files/${ownerFileId}/download`)).status()).toBe(404);
-    expect((await friendPage.request.delete(`/api/files/${ownerFileId}`)).status()).toBe(404);
 
     // Friend-owned saves stay out of the owner's own library, then appear in the friend's library.
     await friendPage.goto("/app/library");
@@ -1067,7 +975,7 @@ test("friends: requests, read-only mutual library links/notes/files, and revocat
     await expect(ownerPage.locator(".note-readonly")).toContainText(friendNote);
     await expect(ownerPage.getByTestId("edit-item-button")).toHaveCount(0);
 
-    // Removing the friend revokes access to links and files immediately.
+    // Removing the friend revokes access to links immediately.
     await ownerPage.goto("/app/friends");
     const removeButton = ownerPage.locator(
       `[data-testid="friend-card"][data-friend-id="${friendId}"] [data-testid="remove-friend-${friendId}"]`,
@@ -1086,7 +994,6 @@ test("friends: requests, read-only mutual library links/notes/files, and revocat
 
     expect((await friendPage.goto(`/app/friends/${ownerId}`))?.status()).toBe(404);
     expect((await friendPage.request.get(`/api/friends/${ownerId}/items`)).status()).toBe(404);
-    expect((await friendPage.request.get(downloadHref ?? "")).status()).toBe(404);
     expect((await friendPage.goto(`/app/item/${ownerItemId}`))?.status()).toBe(404);
     expect((await ownerPage.goto(`/app/item/${friendItemId}`))?.status()).toBe(404);
 
@@ -1266,188 +1173,6 @@ test("logout clears the session and login rejects wrong passwords", async ({ pag
   await expect(page.locator(".user-card")).toContainText(address);
 });
 
-const FILE_POLICY_NOTICE =
-  "Files larger than 2GB automatically expire and delete after 3 days. Files 2GB or smaller and saved links/videos are kept permanently.";
-
-test("files: large uploads with pause/resume, expiry countdown, share links, cross-device access and Range downloads", async ({
-  page,
-  browser,
-}) => {
-  const email = emailFor("files");
-  const { username } = await signup(page, "File Owner", email);
-
-  // The exact expiry policy notice is shown on the dashboard and upload area.
-  await expect(page.getByTestId("dashboard-file-notice")).toContainText(FILE_POLICY_NOTICE);
-  const bookmarklet = page.getByTestId("bookmarklet-link");
-  await expect(bookmarklet).toHaveAttribute("href", /^javascript:/);
-  const bookmarkletHref = (await bookmarklet.getAttribute("href")) ?? "";
-  expect(bookmarkletHref).toContain("/save?autosave=1&url=");
-  expect(bookmarkletHref).toContain("encodeURIComponent(location.href)");
-
-  await page.getByRole("link", { name: "Open Files" }).click();
-  await page.waitForURL(/\/app\/files$/);
-  await expect(page.getByTestId("file-policy-notice")).toHaveText(FILE_POLICY_NOTICE);
-  await expect(page.getByTestId("files-empty")).toBeVisible();
-
-  // A file <= 2GB (the E2E threshold is 1 MiB) is kept permanently.
-  const smallBuffer = Buffer.alloc(120 * 1024, 97);
-  await page.getByTestId("file-upload-input").setInputFiles({
-    name: "permanent-notes.txt",
-    mimeType: "text/plain",
-    buffer: smallBuffer,
-  });
-  const smallCard = page.locator('[data-testid="file-card"]', { hasText: "permanent-notes.txt" });
-  await expect(smallCard).toBeVisible({ timeout: 30_000 });
-  await expect(smallCard.getByTestId("file-permanent")).toHaveText("Permanent");
-  const smallFileId = await smallCard.getAttribute("data-file-id");
-  expect(smallFileId).toBeTruthy();
-  await expect(page.getByTestId("upload-task")).toHaveCount(0);
-
-  // A file above the threshold is split into 256 KiB chunks and is throttled
-  // in Chrome so pause/resume and the live speed/ETA readouts can be checked.
-  const largeBuffer = Buffer.alloc(2.5 * 1024 * 1024);
-  for (let index = 0; index < largeBuffer.length; index += 1) {
-    largeBuffer[index] = index % 251;
-  }
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Network.enable");
-  await cdp.send("Network.emulateNetworkConditions", {
-    offline: false,
-    latency: 20,
-    downloadThroughput: 5 * 1024 * 1024,
-    uploadThroughput: 160 * 1024,
-  });
-
-  await page.getByTestId("file-upload-input").setInputFiles({
-    name: "big-recording.bin",
-    mimeType: "application/octet-stream",
-    buffer: largeBuffer,
-  });
-  const task = page.getByTestId("upload-task");
-  await expect(task).toBeVisible();
-  await expect(page.getByTestId("upload-progress")).toHaveAttribute("data-status", "uploading");
-  await expect(page.getByTestId("upload-expiry")).toContainText("expires 3 days after upload");
-  await expect(page.getByTestId("upload-speed")).toContainText("MB/s");
-  await expect(page.getByTestId("upload-eta")).toContainText("ETA");
-  await expect(page.getByTestId("upload-chunks")).toHaveText(/[1-9]\d*\/10 chunks/, {
-    timeout: 20_000,
-  });
-
-  // Leaving the Files page keeps the upload running in the background dock.
-  await page.locator('.side-nav a[href="/app"]').click();
-  await page.waitForURL(/\/app\/?$/);
-  await expect(page.getByTestId("upload-dock")).toBeVisible();
-  await expect(page.getByTestId("upload-task")).toBeVisible();
-  await expect(page.getByTestId("upload-progress")).toHaveAttribute("data-status", "uploading");
-  await page.locator('.side-nav a[href="/app/files"]').click();
-  await page.waitForURL(/\/app\/files$/);
-  await expect(page.getByTestId("upload-dock")).toBeVisible();
-  await expect(page.getByTestId("upload-progress")).toHaveAttribute("data-status", "uploading");
-
-  // Pause mid-upload, then resume at full speed.
-  await page.getByTestId("upload-pause").click();
-  await expect(page.getByTestId("upload-progress")).toHaveAttribute("data-status", "paused");
-  await expect(page.getByTestId("upload-speed")).toHaveText("Paused");
-  await expect(page.getByTestId("upload-resume")).toBeVisible();
-  await expect(page.getByTestId("upload-resume")).toBeEnabled();
-
-  await cdp.send("Network.emulateNetworkConditions", {
-    offline: false,
-    latency: 0,
-    downloadThroughput: -1,
-    uploadThroughput: -1,
-  });
-  await page.getByTestId("upload-resume").click();
-  await expect(task).toHaveCount(0, { timeout: 30_000 });
-
-  const largeCard = page.locator('[data-testid="file-card"]', { hasText: "big-recording.bin" });
-  await expect(largeCard).toBeVisible();
-  await expect(largeCard.getByTestId("file-countdown")).toContainText(
-    /Auto-deletes in \d+d \d+h/,
-  );
-  const largeFileId = await largeCard.getAttribute("data-file-id");
-  expect(largeFileId).toBeTruthy();
-
-  // Create a public share link. Friends can open/download it without an account.
-  await largeCard.getByTestId("file-share-button").click();
-  const shareInput = largeCard.getByTestId("share-link-input");
-  await expect(shareInput).toBeVisible();
-  const shareUrl = await shareInput.inputValue();
-  expect(shareUrl).toMatch(/\/share\/[A-Za-z0-9_-]{16,}$/);
-  const shareToken = shareUrl.split("/share/")[1];
-
-  const publicContext = await browser.newContext({ acceptDownloads: true });
-  const publicPage = await publicContext.newPage();
-  const sharePageResponse = await publicPage.goto(shareUrl);
-  expect(sharePageResponse?.status()).toBe(200);
-  await expect(publicPage.getByTestId("share-file-name")).toHaveText("big-recording.bin");
-  await expect(publicPage.getByTestId("share-card").getByTestId("file-countdown")).toContainText(
-    "Auto-deletes in",
-  );
-  const [download] = await Promise.all([
-    publicPage.waitForEvent("download"),
-    publicPage.getByTestId("share-download-button").click(),
-  ]);
-  expect(download.suggestedFilename()).toBe("big-recording.bin");
-  const downloadPath = await download.path();
-  const downloadedBytes = fs.readFileSync(downloadPath);
-  expect(downloadedBytes.length).toBe(largeBuffer.length);
-  expect(downloadedBytes.equals(largeBuffer)).toBe(true);
-
-  // Public downloads support HTTP Range requests.
-  const rangeResponse = await publicContext.request.get(
-    `${BASE_URL}/api/share/${shareToken}/download`,
-    { headers: { Range: "bytes=1000-1999" } },
-  );
-  expect(rangeResponse.status()).toBe(206);
-  expect(rangeResponse.headers()["accept-ranges"]).toBe("bytes");
-  expect(rangeResponse.headers()["content-range"]).toBe(`bytes 1000-1999/${largeBuffer.length}`);
-  expect((await rangeResponse.body()).equals(largeBuffer.subarray(1000, 2000))).toBe(true);
-
-  // Friends still need an account to reach private pages.
-  await publicPage.goto(`${BASE_URL}/app/files`);
-  await expect(publicPage).toHaveURL(/\/login/);
-  await publicContext.close();
-
-  // Log in from a fresh "device" using the username and see the same files.
-  const ownerContext = await browser.newContext();
-  const ownerPage = await ownerContext.newPage();
-  await ownerPage.goto(`${BASE_URL}/login`);
-  await ownerPage.getByTestId("email-input").fill(username);
-  await ownerPage.getByTestId("password-input").fill(PASSWORD);
-  await ownerPage.getByTestId("auth-submit").click();
-  await ownerPage.waitForURL(/\/app\/?$/);
-  await ownerPage.goto(`${BASE_URL}/app/files`);
-  const remoteLarge = ownerPage.locator('[data-testid="file-card"]', { hasText: "big-recording.bin" });
-  await expect(remoteLarge.getByTestId("file-countdown")).toContainText("Auto-deletes in");
-  const remoteSmall = ownerPage.locator('[data-testid="file-card"]', {
-    hasText: "permanent-notes.txt",
-  });
-  await expect(remoteSmall.getByTestId("file-permanent")).toHaveText("Permanent");
-  const smallDownload = await ownerContext.request.get(`${BASE_URL}/api/files/${smallFileId}/download`);
-  expect(smallDownload.status()).toBe(200);
-  expect((await smallDownload.body()).equals(smallBuffer)).toBe(true);
-  await ownerContext.close();
-
-  // Another user cannot list, download or delete these files.
-  const otherContext = await browser.newContext();
-  const otherSignup = await otherContext.request.post(`${BASE_URL}/api/auth/signup`, {
-    data: { name: "Other Person", email: emailFor("files-other"), password: PASSWORD },
-  });
-  expect(otherSignup.status()).toBe(201);
-  const blockedDownload = await otherContext.request.get(
-    `${BASE_URL}/api/files/${largeFileId}/download`,
-  );
-  expect(blockedDownload.status()).toBe(404);
-  const blockedDelete = await otherContext.request.delete(`${BASE_URL}/api/files/${largeFileId}`);
-  expect(blockedDelete.status()).toBe(404);
-  const otherPage = await otherContext.newPage();
-  await otherPage.goto(`${BASE_URL}/app/files`);
-  await expect(otherPage.getByTestId("files-empty")).toBeVisible();
-  await expect(otherPage.getByTestId("file-card")).toHaveCount(0);
-  await otherContext.close();
-});
-
 test("quick save: title/tags, permanent badge, bookmarklet, PWA share target and login return", async ({
   page,
   browser,
@@ -1455,8 +1180,7 @@ test("quick save: title/tags, permanent badge, bookmarklet, PWA share target and
   const email = emailFor("quicksave");
   await signup(page, "Quick Saver", email);
 
-  // Dashboard shows the expiry notice and the drag-and-drop bookmarklet.
-  await expect(page.getByTestId("dashboard-file-notice")).toContainText(FILE_POLICY_NOTICE);
+  // Dashboard shows the drag-and-drop bookmarklet.
   const bookmarklet = page.getByTestId("bookmarklet-link");
   await expect(bookmarklet).toHaveAttribute("href", /^javascript:/);
   expect(await bookmarklet.getAttribute("href")).toContain("/save?autosave=1&url=");
@@ -1473,8 +1197,9 @@ test("quick save: title/tags, permanent badge, bookmarklet, PWA share target and
   expect(manifest.share_target.action).toBe("/save");
   expect(manifest.share_target.method).toBe("GET");
   expect(manifest.share_target.params).toEqual({ title: "title", text: "text", url: "url" });
-  expect(manifest.shortcuts.some((shortcut) => shortcut.url === "/app/files")).toBe(true);
+  expect(manifest.shortcuts.some((shortcut) => shortcut.url === "/app/files")).toBe(false);
   expect(manifest.shortcuts.some((shortcut) => shortcut.url === "/save")).toBe(true);
+  expect(manifest.shortcuts.some((shortcut) => shortcut.url === "/app/library")).toBe(true);
 
   // Manual quick-save with a custom title and tags.
   await page.goto(`${BASE_URL}/save`);
@@ -1531,77 +1256,6 @@ test("quick save: title/tags, permanent badge, bookmarklet, PWA share target and
   await expect(freshPage.getByTestId("quick-save-saved-title")).toHaveText("Saved After Login");
   await expect(freshPage.getByTestId("quick-save-permanent")).toBeVisible();
   await freshContext.close();
-});
-
-test("files: an upload survives a network drop and finishes automatically when the connection returns", async ({
-  page,
-}) => {
-  await signup(page, "Network Tester", emailFor("network-drop"));
-  await page.goto(`${BASE_URL}/app/files`);
-
-  const buffer = Buffer.alloc(2.5 * 1024 * 1024);
-  for (let index = 0; index < buffer.length; index += 1) {
-    buffer[index] = (index * 17 + 3) % 251;
-  }
-
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("Network.enable");
-  await cdp.send("Network.emulateNetworkConditions", {
-    offline: false,
-    latency: 20,
-    downloadThroughput: 5 * 1024 * 1024,
-    uploadThroughput: 160 * 1024,
-  });
-
-  await page.getByTestId("file-upload-input").setInputFiles({
-    name: "flaky-network.bin",
-    mimeType: "application/octet-stream",
-    buffer,
-  });
-  await expect(page.getByTestId("upload-task")).toBeVisible();
-  await expect(page.getByTestId("upload-chunks")).toHaveText(/[1-9]\d*\/10 chunks/, {
-    timeout: 20_000,
-  });
-
-  // The connection drops mid-upload. The card must switch to reconnecting
-  // instead of failing with an error or needing a manual retry.
-  await cdp.send("Network.emulateNetworkConditions", {
-    offline: true,
-    latency: 0,
-    downloadThroughput: 0,
-    uploadThroughput: 0,
-  });
-  await expect(page.getByTestId("upload-progress")).toHaveAttribute(
-    "data-status",
-    "reconnecting",
-    { timeout: 10_000 },
-  );
-  await expect(page.getByTestId("upload-reconnecting")).toBeVisible();
-  await expect(page.getByTestId("upload-error")).toHaveCount(0);
-  await expect(page.getByTestId("upload-retry")).toHaveCount(0);
-
-  // Stay offline for a while: the upload keeps waiting and never errors out.
-  await page.waitForTimeout(3000);
-  await expect(page.getByTestId("upload-progress")).toHaveAttribute("data-status", "reconnecting");
-  await expect(page.getByTestId("upload-error")).toHaveCount(0);
-
-  // Restore the network. Without clicking anything, the upload resumes and
-  // completes with the exact bytes intact.
-  await cdp.send("Network.emulateNetworkConditions", {
-    offline: false,
-    latency: 0,
-    downloadThroughput: -1,
-    uploadThroughput: -1,
-  });
-  await expect(page.getByTestId("upload-task")).toHaveCount(0, { timeout: 30_000 });
-
-  const card = page.locator('[data-testid="file-card"]', { hasText: "flaky-network.bin" });
-  await expect(card).toBeVisible();
-  const fileId = await card.getAttribute("data-file-id");
-  expect(fileId).toBeTruthy();
-  const download = await page.request.get(`${BASE_URL}/api/files/${fileId}/download`);
-  expect(download.status()).toBe(200);
-  expect((await download.body()).equals(buffer)).toBe(true);
 });
 
 test("quick add: optional title and tags fields save with the dashboard form", async ({ page }) => {

@@ -40,7 +40,7 @@ const WELCOME: ChatMessage = {
   id: "welcome",
   role: "assistant",
   content:
-    "Hi, I'm Nest. Ask about your links, videos, and files — or paste a URL to save.",
+    "Hi, I'm Nest. Ask about your saved links and videos — or paste a URL to save.",
   suggestions: [
     "I want to improve my knowledge in UI design",
     "What should I watch next?",
@@ -213,7 +213,7 @@ export function AssistantDock() {
         </span>
         <div className="assistant-head-text">
           <strong id="assistant-heading">Nest</strong>
-          <small>Links, videos &amp; files</small>
+          <small>Links &amp; videos</small>
         </div>
         <button
           type="button"
@@ -370,44 +370,24 @@ export function AssistantDock() {
                   <p className="assistant-sources-label">Sources</p>
                   {message.sources.map((source) => (
                     <div
-                      key={`${source.ref}-${source.kind}-${source.itemId ?? source.fileId ?? source.href}`}
+                      key={`${source.ref}-${source.itemId}`}
                       className="assistant-source"
                       data-testid="assistant-source"
                       data-source-kind={source.kind}
                     >
                       <div className="assistant-source-top">
                         <span className="assistant-source-ref">{source.ref}</span>
-                        {source.kind === "item" ? (
-                          <Link
-                            href={source.href}
-                            className="assistant-source-title"
-                            onClick={() => setOpen(false)}
-                            data-testid="assistant-source-item"
-                          >
-                            {source.title}
-                          </Link>
-                        ) : (
-                          <a
-                            href={source.href}
-                            className="assistant-source-title"
-                            data-testid="assistant-source-file"
-                          >
-                            {source.title}
-                            {source.page ? ` · p. ${source.page}` : ""}
-                          </a>
-                        )}
+                        <Link
+                          href={source.href}
+                          className="assistant-source-title"
+                          onClick={() => setOpen(false)}
+                          data-testid="assistant-source-item"
+                        >
+                          {source.title}
+                        </Link>
                       </div>
                       {source.snippet && (
                         <p className="assistant-source-snippet">{source.snippet}</p>
-                      )}
-                      {source.kind === "file" && (
-                        <a
-                          href={source.href}
-                          className="assistant-source-download"
-                          data-testid="assistant-source-download"
-                        >
-                          Download
-                        </a>
                       )}
                     </div>
                   ))}
@@ -480,7 +460,7 @@ export function AssistantDock() {
           type="text"
           value={input}
           onChange={(event) => setInput(event.target.value)}
-          placeholder="Ask about your links, videos, and files, or paste a URL to save…"
+          placeholder="Ask about your saved links and videos, or paste a URL to save…"
           aria-label="Message Nest"
           autoComplete="off"
           maxLength={2000}

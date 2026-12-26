@@ -56,7 +56,7 @@ const LEARN_RE = new RegExp(
   "i",
 );
 
-/** Messages that point at an uploaded document (PDF, text file, etc.). */
+/** Messages that point at an uploaded document or saved file-like reference. */
 const ASK_FILE_RE =
   /\b(?:pdf|pdfs|file|files|document|documents|doc|docs|attachment|attachments|upload|uploads|uploaded|spreadsheet|spreadsheets|transcript\s+file)\b/i;
 
@@ -112,8 +112,8 @@ export function detectIntent(message: string): AssistantIntent {
   if (LEARN_RE.test(text)) return "learn";
   if (HELP_RE.test(text)) return "help";
   if (DISCOVER_RE.test(text)) return "discover";
-  // Questions about "my file/PDF/document" are grounded document questions,
-  // even when they start with "summarize" or "what is ... about".
+  // Questions about "my PDF/document" still route as grounded questions over
+  // the user's saved links, even when they start with "summarize".
   if (ASK_FILE_RE.test(text) && !SAVE_COMMAND_RE.test(text)) return "ask";
   if (SUMMARIZE_RE.test(text)) return "summarize";
   if (ASK_QUESTION_RE.test(text) || /\?\s*$/.test(text)) return "ask";
@@ -165,9 +165,12 @@ function uniqueSuggestions(values: string[]): string[] {
 function replyForHelp(message: string): LocalAssistantResult {
   const lower = message.toLowerCase();
   let reply: string;
-  if (/transcript|audio|upload|caption/.test(lower)) {
+  if (/transcript|audio|caption|record/.test(lower)) {
     reply =
       "Open a video and paste its transcript or upload audio (up to 25 MB). SaveLink then finishes the summary and makes it searchable.";
+  } else if (/upload|file|pdf|document|attachment/.test(lower)) {
+    reply =
+      "File uploads and file sharing aren't available. You can save any link on Home or type “save https://…” here.";
   } else if (/recall|flash\s?card|remember|memor/.test(lower)) {
     reply =
       "Open Recall from the sidebar or bottom nav. Reveal each card, then pick Again or Got it. Keys: Space reveals, A = again, G = got it.";
@@ -223,13 +226,13 @@ export function localAssistantReply(message: string, items: Item[]): LocalAssist
   if (intent === "help") return replyForHelp(text);
 
   if (intent === "learn") {
-    // The chat route builds the structured learning plan (and can read file
-    // passages asynchronously); this keeps the sync fallback honest.
+    // The chat route builds the structured learning plan asynchronously; this
+    // keeps the sync fallback honest.
     const learnTopic = cleanLearningTopic(topic);
     const learnLabel = learnTopic ? formatTopicLabel(learnTopic) : "";
     return {
       reply: learnTopic
-        ? `Let me check what your saved links, notes and files already cover about ${learnLabel}.`
+        ? `Let me check what your saved links and notes already cover about ${learnLabel}.`
         : "Tell me the subject you want to improve — for example, “I want to improve my knowledge in UI design”.",
       items: [],
       suggestions: uniqueSuggestions(
@@ -326,15 +329,15 @@ export function localAssistantReply(message: string, items: Item[]): LocalAssist
   }
 
   if (intent === "ask") {
-    // Real retrieval happens in the chat route (which can also read file
-    // passages asynchronously). This keeps the sync fallback honest.
+    // Real retrieval happens in the chat route; this keeps the sync fallback
+    // honest.
     return {
       reply:
-        "Ask me about your saved links, videos, and files — I'll quote the passages that match.",
+        "Ask me about your saved links and videos — I'll quote the passages that match.",
       items: [],
       suggestions: uniqueSuggestions([
         "What should I watch next?",
-        "How do I upload a file?",
+        "Find my focus video",
         "Premium picks for focus",
       ]),
       intent,

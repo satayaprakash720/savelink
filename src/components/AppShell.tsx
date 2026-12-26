@@ -5,7 +5,6 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   Bookmark,
   Brain,
-  FolderUp,
   House,
   LibraryBig,
   LogOut,
@@ -15,11 +14,10 @@ import {
 } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { AssistantDock } from "@/components/AssistantDock";
-import { FileTransfersProvider } from "@/components/FileTransfersProvider";
 import { Logo } from "@/components/Logo";
 import { useToast } from "@/components/Toast";
 import { avatarTone, initials } from "@/lib/format";
-import type { Group, PublicUser, StoredFile } from "@/lib/types";
+import type { Group, PublicUser } from "@/lib/types";
 
 type NavItem = {
   href: string;
@@ -35,12 +33,6 @@ const NAV_ITEMS: NavItem[] = [
     label: "My Library",
     icon: LibraryBig,
     isActive: (path) => path.startsWith("/app/library") || path.startsWith("/app/item"),
-  },
-  {
-    href: "/app/files",
-    label: "Files",
-    icon: FolderUp,
-    isActive: (path) => path.startsWith("/app/files"),
   },
   {
     href: "/app/recall",
@@ -65,12 +57,10 @@ const NAV_ITEMS: NavItem[] = [
 export function AppShell({
   user,
   groups,
-  initialFiles,
   children,
 }: {
   user: PublicUser;
   groups: Group[];
-  initialFiles: StoredFile[];
   children: ReactNode;
 }) {
   const pathname = usePathname() || "/app";
@@ -93,8 +83,7 @@ export function AppShell({
   }
 
   return (
-    <FileTransfersProvider initialFiles={initialFiles}>
-      <div className="app-shell">
+    <div className="app-shell">
       <aside className="sidebar">
         <div className="sidebar-top">
           <Logo variant="light" href="/app" />
@@ -215,14 +204,6 @@ export function AppShell({
             <small>Save</small>
           </Link>
           <Link
-            href="/app/files"
-            className={`bottom-link${pathname.startsWith("/app/files") ? " is-active" : ""}`}
-            aria-current={pathname.startsWith("/app/files") ? "page" : undefined}
-          >
-            <FolderUp size={21} aria-hidden="true" />
-            <span>Files</span>
-          </Link>
-          <Link
             href="/app/recall"
             className={`bottom-link${pathname.startsWith("/app/recall") ? " is-active" : ""}`}
             aria-current={pathname.startsWith("/app/recall") ? "page" : undefined}
@@ -250,7 +231,6 @@ export function AppShell({
       </div>
 
       <AssistantDock />
-      </div>
-    </FileTransfersProvider>
+    </div>
   );
 }

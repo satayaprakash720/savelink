@@ -1,17 +1,6 @@
-import fs from "node:fs";
-import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
-import {
-  completeFileUpload,
-  createFileRecord,
-  createShareTokenForFile,
-  deleteFileForUser,
-  getFriendFileDownload,
-  listFilesForFriend,
-  writeFileChunk,
-} from "@/lib/files";
 import {
   acceptFriendRequest,
   areFriends,
@@ -41,10 +30,6 @@ let bob: PublicUser;
 let carol: PublicUser;
 let aliceItemId = "";
 let aliceGroupItemId = "";
-let aliceFileId = "";
-let aliceUploadingFileId = "";
-const fileBytes = Buffer.from("a small shared file for accepted friends\n", "utf8");
-let originalStorage: string | undefined;
 
 function makeAnalysis(title: string, summary: string, keywords: string[]): Analysis {
   return {
@@ -91,9 +76,6 @@ async function expectErrorAsync(promise: Promise<unknown>, status: number, patte
 
 beforeAll(async () => {
   db = setupTempDb();
-  originalStorage = process.env.FILE_STORAGE_DIR;
-  process.env.FILE_STORAGE_DIR = path.join(db.dir, "files");
-  process.env.LARGE_FILE_THRESHOLD_BYTES = String(1024 * 1024);
 
   alice = await createUser({
     name: "Alice Owner",
@@ -139,28 +121,9 @@ beforeAll(async () => {
     analysis: makeAnalysis("Group Only Secret", "A shared group link.", ["group"]),
   });
   aliceGroupItemId = groupItem.id;
-
-  const file = await createFileRecord(alice.id, {
-    name: "friends-notes.txt",
-    sizeBytes: fileBytes.length,
-    mimeType: "text/plain",
-  });
-  aliceFileId = file.id;
-  await writeFileChunk(alice.id, file.id, 0, fileBytes);
-  completeFileUpload(alice.id, file.id);
-
-  // An unfinished upload should never appear in a friend's file list.
-  const uploading = await createFileRecord(alice.id, {
-    name: "unfinished-upload.bin",
-    sizeBytes: 32,
-    mimeType: "application/octet-stream",
-  });
-  aliceUploadingFileId = uploading.id;
 });
 
 afterAll(() => {
-  if (originalStorage === undefined) delete process.env.FILE_STORAGE_DIR;
-  else process.env.FILE_STORAGE_DIR = originalStorage;
   db.cleanup();
 });
 
@@ -191,17 +154,14 @@ describe("friendships and friend-visible libraries", () => {
     expectErrorSync(() => sendFriendRequest(bob.id, "alice"), 409, /already sent you/i);
     expectErrorSync(() => acceptFriendRequest(alice.id, bob.id), 404);
 
-    // Pending requests must not reveal links, notes, searches, or files.
+    // Pending requests must not reveal links, notes, or searches.
     expect(areFriends(alice.id, bob.id)).toBe(false);
     expect(getAcceptedFriend(bob.id, alice.id)).toBeNull();
     expect(getItemForUser(aliceItemId, bob.id)).toBeNull();
     expectErrorSync(() => listFriendItems(bob.id, alice.id), 404);
-    expectErrorSync(() => listFilesForFriend(bob.id, alice.id), 404);
-    expectErrorSync(() => getFriendFileDownload(bob.id, alice.id, aliceFileId), 404);
-    expectErrorSync(() => createShareTokenForFile(bob.id, aliceFileId), 404);
   });
 
-  it("accepts a request and exposes read-only personal links, notes, files, and group privacy", async () => {
+  it("accepts a request and exposes read-only personal links, notes, and group privacy", async () => {
     acceptFriendRequest(bob.id, alice.id);
     expect(areFriends(alice.id, bob.id)).toBe(true);
     expect(areFriends(bob.id, alice.id)).toBe(true);
@@ -213,7 +173,6 @@ describe("friendships and friend-visible libraries", () => {
     expect(friend.id).toBe(alice.id);
     expect(friend.username).toBe("alice");
     expect(friend.itemCount).toBe(1);
-    expect(friend.fileCount).toBe(1);
     expect(friend.friendsSince).toBeTruthy();
     expect("email" in friend).toBe(false);
     expect(JSON.stringify(bobOverview)).not.toContain("alice@test.local");
@@ -255,20 +214,6 @@ describe("friendships and friend-visible libraries", () => {
     // Read-only: friends cannot edit or delete saved links.
     expectErrorSync(() => updateItemForUser(aliceItemId, bob.id, { title: "Hijacked" }), 403);
     expectErrorSync(() => deleteItemForUser(aliceItemId, bob.id), 403);
-
-    // Completed, non-expired files are listed and downloadable; metadata is sanitized.
-    const friendFiles = listFilesForFriend(bob.id, alice.id);
-    expect(friendFiles.map((file) => file.id)).toEqual([aliceFileId]);
-    expect(friendFiles.some((file) => file.id === aliceUploadingFileId)).toBe(false);
-    expect(JSON.stringify(friendFiles)).not.toContain("shareToken");
-    expect(JSON.stringify(friendFiles)).not.toContain("storageName");
-    const download = getFriendFileDownload(bob.id, alice.id, aliceFileId);
-    expect(download.file.name).toBe("friends-notes.txt");
-    expect(fs.readFileSync(download.path).equals(fileBytes)).toBe(true);
-    expectErrorSync(() => createShareTokenForFile(bob.id, aliceFileId), 404);
-    expectErrorSync(() => deleteFileForUser(bob.id, aliceFileId), 404);
-    expectErrorSync(() => getFriendFileDownload(carol.id, alice.id, aliceFileId), 404);
-    expectErrorSync(() => getFriendFileDownload(bob.id, alice.id, aliceUploadingFileId), 404);
   });
 
   it("revokes access when a friendship is removed and handles cancel/decline", () => {
@@ -278,8 +223,6 @@ describe("friendships and friend-visible libraries", () => {
     expect(getAcceptedFriend(bob.id, alice.id)).toBeNull();
     expect(getItemForUser(aliceItemId, bob.id)).toBeNull();
     expectErrorSync(() => listFriendItems(bob.id, alice.id), 404);
-    expectErrorSync(() => listFilesForFriend(bob.id, alice.id), 404);
-    expectErrorSync(() => getFriendFileDownload(bob.id, alice.id, aliceFileId), 404);
     expect(listFriendsOverview(alice.id).friends).toEqual([]);
 
     // Outgoing requests can only be cancelled by the sender.

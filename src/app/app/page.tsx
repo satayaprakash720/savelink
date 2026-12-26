@@ -1,10 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
-  AlertCircle,
   ArrowRight,
   Bookmark,
-  FolderUp,
   Film,
   Plus,
   Share2,
@@ -13,12 +11,9 @@ import {
 } from "lucide-react";
 import { BookmarkletCard } from "@/components/BookmarkletCard";
 import { CoachCallout } from "@/components/CoachCallout";
-import { FileCountdown, PermanentBadge } from "@/components/FileCountdown";
 import { ItemCard } from "@/components/ItemCard";
 import { QuickAdd } from "@/components/QuickAdd";
 import { requirePageUser } from "@/lib/auth-server";
-import { FILE_POLICY_NOTICE, formatBytes } from "@/lib/file-policy";
-import { listFilesForUser } from "@/lib/files";
 import { avatarTone, firstName, initials, statusLabel } from "@/lib/format";
 import { listGroupsForUser } from "@/lib/groups";
 import { listAccessibleItems } from "@/lib/items";
@@ -44,8 +39,6 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
   const params = await searchParams;
   const items = listAccessibleItems(user.id);
   const groups = listGroupsForUser(user.id);
-  const files = listFilesForUser(user.id);
-  const recentFiles = files.slice(0, 3);
 
   const sharedUrl = extractSharedUrl({
     url: first(params.url),
@@ -123,47 +116,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
 
       <CoachCallout />
 
-      <div className="home-tools-grid">
-        <section className="panel dashboard-files-panel" data-testid="dashboard-file-notice">
-          <div className="dashboard-files-head">
-            <div className="dashboard-files-copy">
-              <p className="eyebrow">Files</p>
-              <h2>Recent files</h2>
-            </div>
-            <Link href="/app/files" className="btn btn-primary btn-sm">
-              <FolderUp size={16} aria-hidden="true" />
-              Open Files
-            </Link>
-          </div>
-          <div className="file-policy">
-            <AlertCircle size={17} aria-hidden="true" />
-            <p>{FILE_POLICY_NOTICE}</p>
-          </div>
-          {recentFiles.length > 0 ? (
-            <ul className="dashboard-file-list">
-              {recentFiles.map((file) => (
-                <li key={file.id} className="dashboard-file-row">
-                  <span className="dashboard-file-name">
-                    {file.name}
-                    <small>{formatBytes(file.sizeBytes)}</small>
-                  </span>
-                  {file.status !== "complete" ? (
-                    <span className="file-expiry expiry-incomplete">Upload not finished</span>
-                  ) : file.expiresAt ? (
-                    <FileCountdown expiresAt={file.expiresAt} />
-                  ) : (
-                    <PermanentBadge />
-                  )}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="dashboard-files-empty">No files yet.</p>
-          )}
-        </section>
-
-        <BookmarkletCard />
-      </div>
+      <BookmarkletCard />
 
       <section className="stats-grid" aria-label="Your SaveLink at a glance">
         {stats.map((stat) => {

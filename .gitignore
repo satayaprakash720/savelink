@@ -11,13 +11,9 @@ next-env.d.ts
 # production
 /build
 
-# local data
-/data/*.db
-/data/*.db-*
-/data/*.sqlite*
-/data/*.log
-/data/files/
-/data/e2e-files/
+# local data (SQLite databases, logs, legacy uploads, tunnel URLs)
+/data/
+/deploy/alwaysdata/dist/
 
 # generated browser extension builds
 /extension/dist/

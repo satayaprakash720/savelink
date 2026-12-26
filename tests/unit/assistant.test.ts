@@ -164,7 +164,7 @@ describe("assistant intent and topic parsing", () => {
     const fallback = localAssistantReply("What does my PDF say about chlorophyll?", LIBRARY);
     expect(fallback.intent).toBe("ask");
     expect(fallback.items).toEqual([]);
-    expect(fallback.reply).toContain("files");
+    expect(fallback.reply).toContain("saved links");
     expect(fallback.suggestions.length).toBeGreaterThan(0);
   });
 

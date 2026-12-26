@@ -1,16 +1,5 @@
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { detectIntent, localAssistantReply } from "@/lib/assistant";
-import {
-  chunkText,
-  classifyFileForIndex,
-  extractTextFile,
-  MAX_INDEXABLE_FILE_BYTES,
-  MAX_INDEX_CHARS,
-  MAX_PDF_PAGES,
-} from "@/lib/file-index";
 import {
   composeLocalAnswer,
   questionTokens,
@@ -18,98 +7,19 @@ import {
   type KnowledgePassage,
 } from "@/lib/knowledge";
 
-const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "linknest-knowledge-unit-"));
-
-afterAll(() => {
-  fs.rmSync(tempDir, { recursive: true, force: true });
-});
-
-function writeTempFile(name: string, content: Buffer | string): { fullPath: string; sizeBytes: number } {
-  const fullPath = path.join(tempDir, name);
-  const buffer = typeof content === "string" ? Buffer.from(content, "utf8") : content;
-  fs.writeFileSync(fullPath, buffer);
-  return { fullPath, sizeBytes: buffer.byteLength };
-}
-
 function makePassage(overrides: Partial<KnowledgePassage> = {}): KnowledgePassage {
   return {
     ref: "S1",
-    kind: "file",
-    sourceId: "file-1",
-    title: "handbook.pdf",
-    page: 2,
+    kind: "item",
+    sourceId: "item-1",
+    title: "Launch Retro Notes",
     content: "The launch checklist says the beta invites go out on Monday morning.",
-    href: "/api/files/file-1/download",
+    href: "/app/item/item-1",
     score: 1.5,
     lexicalScore: 2,
-    semanticScore: null,
     ...overrides,
   };
 }
-
-describe("document indexing limits and chunking", () => {
-  it("keeps the approved extraction caps", () => {
-    expect(MAX_INDEXABLE_FILE_BYTES).toBe(150 * 1024 * 1024);
-    expect(MAX_PDF_PAGES).toBe(400);
-    expect(MAX_INDEX_CHARS).toBe(500_000);
-  });
-
-  it("classifies PDFs and text-like files while leaving binaries unsupported", () => {
-    expect(classifyFileForIndex("Report.PDF", "application/octet-stream")).toBe("pdf");
-    expect(classifyFileForIndex("blob.bin", "application/pdf")).toBe("pdf");
-    expect(classifyFileForIndex("notes.txt", "text/plain")).toBe("text");
-    expect(classifyFileForIndex("README.md", "")).toBe("text");
-    expect(classifyFileForIndex("data.json", "application/octet-stream")).toBe("text");
-    expect(classifyFileForIndex("subtitle.srt", null)).toBe("text");
-    expect(classifyFileForIndex("recording.mp4", "video/mp4")).toBe("unsupported");
-    expect(classifyFileForIndex("archive.zip", "application/zip")).toBe("unsupported");
-    expect(classifyFileForIndex("doc.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document")).toBe(
-      "unsupported",
-    );
-  });
-
-  it("splits text into overlapping passages that respect boundaries and size", () => {
-    expect(chunkText("  \n\n\t ")).toEqual([]);
-    expect(chunkText("Short text.")).toEqual(["Short text."]);
-
-    const paragraphs = `${"A".repeat(150)}\n\n${"B".repeat(150)}`;
-    expect(chunkText(paragraphs, { targetChars: 200, overlapChars: 0 })).toEqual([
-      "A".repeat(150),
-      "B".repeat(150),
-    ]);
-
-    const words = Array.from({ length: 120 }, (_, index) => `word${index}`).join(" ");
-    const chunks = chunkText(words, { targetChars: 200, overlapChars: 40 });
-    expect(chunks.length).toBeGreaterThan(4);
-    for (const chunk of chunks) {
-      expect(chunk.length).toBeGreaterThan(0);
-      expect(chunk.length).toBeLessThanOrEqual(200);
-    }
-    // Every passage after the first starts with a word carried over from the
-    // end of the previous passage (the configured overlap).
-    for (let index = 1; index < chunks.length; index += 1) {
-      const firstWord = chunks[index].split(" ")[0];
-      expect(chunks[index - 1]).toContain(firstWord);
-      expect(chunks[index]).not.toBe(chunks[index - 1]);
-    }
-  });
-
-  it("decodes UTF-8 text and rejects empty or binary files", async () => {
-    const text = writeTempFile("sample.txt", "Hello\n\nworld  with   spaces.\n");
-    const extracted = await extractTextFile(text.fullPath, text.sizeBytes);
-    expect(extracted?.kind).toBe("text");
-    expect(extracted?.partial).toBe(false);
-    expect(extracted?.pages).toHaveLength(1);
-    expect(extracted?.pages[0]).toMatchObject({ page: null });
-    expect(extracted?.pages[0].text).toBe("Hello\n\nworld with spaces.");
-
-    const empty = writeTempFile("empty.txt", "");
-    expect(await extractTextFile(empty.fullPath, 0)).toBeNull();
-
-    const binary = writeTempFile("binary.txt", Buffer.from("abc\u0000\u0000\u0000def\u0000ghi"));
-    expect(await extractTextFile(binary.fullPath, binary.sizeBytes)).toBeNull();
-  });
-});
 
 describe("Ask Your Nest local answers and citations", () => {
   it("drops question filler words from topical tokens", () => {
@@ -131,17 +41,14 @@ describe("Ask Your Nest local answers and citations", () => {
     const single = composeLocalAnswer("When do beta invites go out?", [one]);
     expect(single).toContain("closest passage");
     expect(single).toContain("Monday morning");
-    expect(single).toContain("handbook.pdf, p. 2");
-    expect(single).toContain("[S1]");
+    expect(single).toContain("Launch Retro Notes [S1]");
 
     const passages = [
       makePassage(),
       makePassage({
         ref: "S2",
-        kind: "item",
-        sourceId: "item-1",
-        title: "Launch Retro Notes",
-        page: null,
+        sourceId: "item-2",
+        title: "Planning Notes",
         content: "Beta invites were delayed by a week last quarter.",
       }),
       makePassage({ ref: "S3", content: "Third snippet." }),
@@ -151,7 +58,7 @@ describe("Ask Your Nest local answers and citations", () => {
     expect(multiple).toContain("closest passages");
     expect(multiple).toContain("[S1]");
     expect(multiple).toContain("[S2]");
-    expect(multiple).toContain("Launch Retro Notes [S2]");
+    expect(multiple).toContain("Planning Notes [S2]");
     expect(multiple).not.toContain("[S4]");
   });
 

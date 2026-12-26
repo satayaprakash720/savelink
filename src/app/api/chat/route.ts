@@ -29,7 +29,6 @@ import {
   questionTokens,
   retrieveKnowledge,
   sanitizeAnswerCitations,
-  type KnowledgeResult,
 } from "@/lib/knowledge";
 import { saveLink } from "@/lib/processor";
 import type {
@@ -118,23 +117,6 @@ export async function POST(request: Request) {
       const ranked = matchItemsForTopic(items, topic);
       const matched = ranked.slice(0, 4).map((entry) => entry.item);
 
-      // Saved documents can hold the user's own study notes too.
-      let fileKnowledge: KnowledgeResult = { passages: [], sources: [] };
-      try {
-        fileKnowledge = await retrieveKnowledge(user.id, topic, {
-          maxPassages: 4,
-          maxPerSource: 1,
-          waitMs: 1200,
-        });
-      } catch (error) {
-        console.warn("[assistant] Learning file lookup skipped:", (error as Error).message);
-      }
-      // Learning check-ins show saved notes as the coach card and matched items
-      // as cards; only uploaded study documents need source cards here.
-      const sources = fileKnowledge.sources
-        .filter((source) => source.kind === "file")
-        .slice(0, 2);
-
       // Optional extra reading. Google is used only when the operator configured
       // a Programmable Search key + engine id; otherwise public DuckDuckGo.
       const web = await searchWebDetailed(buildLearningSearchQuery(topic), 4);
@@ -156,7 +138,6 @@ export async function POST(request: Request) {
         suggestions: topicSuggestions,
         mode: "local",
         intent: "learn",
-        sources,
         coach,
         ...(webProvider ? { webProvider } : {}),
       };
@@ -175,10 +156,6 @@ export async function POST(request: Request) {
               keywords: item.keywords.slice(0, 8),
               keyPoints: item.keyPoints.slice(0, 5).map((point) => point.slice(0, 240)),
               note: item.note ? item.note.replace(/\s+/g, " ").slice(0, 800) : null,
-            })),
-            filePassages: fileKnowledge.passages.slice(0, 3).map((passage) => ({
-              title: passage.kind === "file" ? passage.title : `Saved link: ${passage.title}`,
-              content: passage.content.slice(0, 1500),
             })),
             picks: picks.map((pick) => ({
               title: pick.title,
@@ -225,14 +202,14 @@ export async function POST(request: Request) {
       return NextResponse.json({ response });
     }
 
-    // "Ask Your Nest": grounded Q&A over files + saved links with citations.
+    // "Ask Your Nest": grounded Q&A over saved links with citations.
     if (local.intent === "ask") {
       const knowledge = await retrieveKnowledge(user.id, message);
       const askTopic = questionTokens(message).join(" ").slice(0, 32).trim();
       const suggestions = [
         askTopic ? `Find links about ${askTopic}` : "Premium picks for focus",
         "What should I watch next?",
-        "How do I upload a file?",
+        "Find my focus video",
       ].map((suggestion) => suggestion.slice(0, 44));
 
       if (knowledge.passages.length === 0) {

@@ -27,7 +27,7 @@ import {
   Upload,
 } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
-import { PermanentBadge } from "@/components/FileCountdown";
+import { PermanentBadge } from "@/components/PermanentBadge";
 import { useToast } from "@/components/Toast";
 import { PlatformGlyph } from "@/components/ItemCard";
 import { copyText } from "@/lib/clipboard";

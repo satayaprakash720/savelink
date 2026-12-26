@@ -18,7 +18,16 @@ const eslintConfig = [
       "out/**",
       "build/**",
       "next-env.d.ts",
+      "extension/dist/**",
+      "deploy/alwaysdata/dist/**",
     ],
+  },
+  {
+    // CommonJS deployment scripts run directly with `node`, not bundled by Next.
+    files: ["deploy/alwaysdata/*.cjs"],
+    rules: {
+      "@typescript-eslint/no-require-imports": "off",
+    },
   },
 ];
 

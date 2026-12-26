@@ -1,4 +1,183 @@
-# Deploying SaveLink on Oracle Cloud Always Free
+# Deploying SaveLink for $0
+
+SaveLink no longer includes file uploads, chunked transfer, public `/share/<token>` links, or document indexing. **Ask Your Nest** now answers only from your saved links (personal links and links in groups you belong to). The SQLite schema still creates the legacy `shared_files`, `file_chunks`, `file_index_status` and `file_passages` tables so existing databases and the backup tooling below keep working; they simply stay empty.
+
+There are three $0 paths:
+
+| Option | Runs without your PC? | Rough effort | Notes |
+| --- | --- | --- | --- |
+| **A. AlwaysData Free** (section 0 below) | **Yes** | Medium | Managed Node.js hosting. 1 GB disk, 256 MB RAM, ¼ CPU, `*.alwaysdata.net` address, personal use, 3-day provider backups. Site process sleeps after 30 idle minutes by default and starts on the next request. **Not yet verified on AlwaysData** — see section 0.9. |
+| **B. Oracle Cloud Always Free** (sections 1–12) | **Yes** | High | Full VM with Tailscale Funnel, Litestream, restic and monitoring. Oracle signup/availability can be a hurdle; the rest of this file is that runbook. |
+| **C. Your PC + Tailscale Funnel** | No — PC stays on | Low | Free and simple, but the site is only online while your computer is awake and connected. See the note at the end of section 0. |
+
+---
+
+## 0. Option A — AlwaysData Free runbook (no paid plan, no PC left on)
+
+AlwaysData Free is a managed shared host (France), not a VPS: no root, no Docker, no always-on background programs. A **Node.js site** starts when the first HTTP request arrives and stops after an idle period (30 minutes by default). That suits SaveLink's request-driven Next.js server; in-process timers are not required (there are no upload/cleanup/index workers any more).
+
+### 0.1 Limits to know before you start
+
+From AlwaysData's public pricing page and help docs (checked December 2026):
+
+- **Price:** €0/month, personal use only, one free account per person.
+- **Resources:** 1 GB SSD (sites, databases, backups you store, and emails share it), 256 MB RAM, ¼ CPU.
+- **Address:** sites can only use the account's `*.alwaysdata.net` address on Free (a custom domain for a site needs a paid plan).
+- **Backups:** AlwaysData keeps provider backups for **3 days**. Take your own database backups too (section 0.7).
+- **Process lifetime:** the site process starts on the first request, stops after **30 idle minutes** by default, and restarts on the next request. Setting **Advanced → Idle time** to `0` asks AlwaysData not to stop it for inactivity, but it can still be stopped at any time (for example during maintenance), and Free does not allow 24/7 unattended programs.
+- **Inactivity:** log in to `https://admin.alwaysdata.com` at least every **120 days** while the profile is under a year old (then every 6 months, then yearly). A suspended profile is deleted after 30 days.
+- **Node.js:** choose Node.js **22** (recommended; 24 and 26 also work) under **Environment → Node.js** or in the site settings. The bundle ships native `better-sqlite3` binaries for Node 22, 24 and 26 only.
+
+### 0.2 Create the account and enable access
+
+1. Register for the **Free** plan at <https://www.alwaysdata.com/en/register/?p=2012>. Do not upgrade to a paid plan.
+2. Pick an account name, e.g. `savelinkmy`. Your admin panel is <https://admin.alwaysdata.com>, your home directory is `/home/<account>/`, and your free site address will be `https://<account>.alwaysdata.net` (confirm it under **Domains**).
+3. Under **Environment → Node.js**, select **22** as the default version.
+4. Optional but recommended: create an SSH key on your PC (`ssh-keygen -t ed25519` in PowerShell if you do not have one), then add the **public** key (`%USERPROFILE%\.ssh\id_ed25519.pub`) in **Remote access → SSH/SFTP → SSH keys**. Never share a private key or your AlwaysData password in chat.
+5. Connect over SSH: `ssh <account>@ssh-<account>.alwaysdata.net` (port 22; the same login and password work). The browser fallback is `https://ssh-<account>.alwaysdata.net` (slow, but usable).
+
+### 0.3 Build the Linux bundle on your PC
+
+```powershell
+cd C:\Users\USER\linknest
+npm run deploy:alwaysdata:bundle
+```
+
+This runs `next build` with `SAVELINK_STANDALONE=1`, producing `.next/standalone`, then packages it with `.next/static`, `public/`, `alwaysdata-server.cjs`, `backup.cjs` and Linux x64 `better-sqlite3` binaries for Node 22/24/26. Output (about 22 MB):
+
+- `deploy/alwaysdata/dist/savelink/` — staged bundle
+- `deploy/alwaysdata/dist/savelink-alwaysdata.tar.gz` — upload this
+
+Nothing from your local `data/` folder or `.env*` files is included. The build needs `curl` and `tar` on your PATH and internet access to GitHub releases for the three SQLite binaries.
+
+### 0.4 Upload and extract on AlwaysData
+
+From PowerShell on your PC (replace `<account>`):
+
+```powershell
+scp deploy\alwaysdata\dist\savelink-alwaysdata.tar.gz <account>@ssh-<account>.alwaysdata.net:/home/<account>/
+ssh <account>@ssh-<account>.alwaysdata.net
+```
+
+Then on the server:
+
+```bash
+mkdir -p /home/<account>/savelink
+tar -xzf /home/<account>/savelink-alwaysdata.tar.gz -C /home/<account>/
+node -v
+node -p "process.versions.modules"   # 127 = Node 22, 137 = Node 24, 147 = Node 26
+ls /home/<account>/savelink
+```
+
+The archive contains a top-level `savelink/` folder with `alwaysdata-server.cjs`, `server.js`, `backup.cjs`, `.next/`, `public/`, `node_modules/` and `native/sqlite/`.
+
+To deploy an update later, build again, re-upload, then on the server:
+
+```bash
+mv /home/<account>/savelink /home/<account>/savelink.prev
+tar -xzf /home/<account>/savelink-alwaysdata.tar.gz -C /home/<account>/
+# open the site once to confirm it starts, then: rm -rf /home/<account>/savelink.prev
+```
+
+The database is stored outside the app folder at `/home/<account>/savelink-data/linknest.db` by default, so replacing `savelink/` never touches your data.
+
+### 0.5 Create the Node.js site
+
+In **Web → Sites → Add a site**:
+
+| Field | Value |
+| --- | --- |
+| Type | **Node.js** |
+| Addresses | your `<account>.alwaysdata.net` address |
+| Command | `node /home/<account>/savelink/alwaysdata-server.cjs` |
+| Working directory (if shown) | `/home/<account>/savelink` |
+| Node.js version | **22** (or 24 / 26 — must match the default you chose) |
+| Environment (optional) | see below, one `KEY=value` per line/space |
+| SSL / HTTPS | enable **Force HTTPS** (AlwaysData issues certificates for its addresses) |
+| Advanced → Idle time | leave `1800` (30 minutes) or set `0` to reduce cold starts |
+
+Optional site environment:
+
+```ini
+# DATABASE_PATH=/home/<account>/savelink-data/linknest.db
+# COOKIE_SECURE=true
+OAUTH_BASE_URL=https://<account>.alwaysdata.net
+# OPENAI_API_KEY=...
+# GOOGLE_CLIENT_ID=...
+# GOOGLE_CLIENT_SECRET=...
+# GITHUB_CLIENT_ID=...
+# GITHUB_CLIENT_SECRET=...
+# ASSISTANT_WEB_SEARCH=false
+# ALLOW_PRIVATE_URLS=false
+```
+
+- `alwaysdata-server.cjs` maps AlwaysData's `IP`/`PORT` to the `HOSTNAME`/`PORT` that Next.js' standalone server expects, defaults `DATABASE_PATH` to `/home/<account>/savelink-data/linknest.db`, sets `NODE_ENV=production`, and copies the matching native SQLite binary for the running Node.js version.
+- Leave `ALLOW_PRIVATE_URLS` unset (never `true`) in production. `NEXT_PUBLIC_DEMO_ENABLED` is not shown on the server.
+- OAuth and AI keys are optional; without an `OPENAI_API_KEY` everything works locally with the extractive summarizer and quoted-passage Ask Your Nest (no file indexing). OAuth buttons appear only when both the client ID and secret are set; callback URLs must be `https://<account>.alwaysdata.net/api/auth/oauth/<google|github>/callback`.
+
+### 0.6 First launch and verification
+
+Open `https://<account>.alwaysdata.net/api/health` — it should return `{"ok":true,"service":"savelink"}` with `Cache-Control: no-store`. The first request after idle may take a few seconds while AlwaysData starts the process.
+
+Then in a browser:
+
+1. Open `https://<account>.alwaysdata.net/signup` and create the first account (there is no demo button). **Do not run `npm run seed` on the server** — that is only for local development.
+2. Save an article or video from **Home**. Confirm a summary appears and that `/app/files`, `/share/...` and file-upload buttons no longer exist.
+3. Open **Nest**, ask a question about the saved link (Ask Your Nest), and confirm a `[S1]` answer with a clickable source card. Ask about something unrelated and confirm the honest "couldn't find anything" reply.
+4. Create a group, generate an invite code, save a link, run a Recall session, and try the Quick Save page `/save`.
+5. Optional: sign in with Google/GitHub once OAuth is configured.
+
+If the site does not start:
+
+- Check **Web → Sites → logs** (also `/home/<account>/admin/logs/sites/`) for the process output.
+- `[alwaysdata] Missing native SQLite binary for Node ABI …` means the site's Node.js version is not 22/24/26 — change it in the site or environment settings.
+- `EADDRINUSE` / binding errors: confirm the command is `node /home/<account>/savelink/alwaysdata-server.cjs` (not `npm start`) so the wrapper can bind to AlwaysData's `IP`/`PORT`.
+- Check **Advanced → Processes** to confirm the site is running and see memory use.
+
+### 0.7 Backups and restore on AlwaysData
+
+The whole app state is the SQLite database `/home/<account>/savelink-data/linknest.db` (WAL mode). AlwaysData's 3-day provider backups are a safety net, not a full backup plan.
+
+Create a scheduled task in **Advanced → Scheduled tasks**:
+
+- **Command:** `node /home/<account>/savelink/backup.cjs --keep 7`
+- **Frequency:** daily (pick a quiet time), add your email for error reports.
+
+`backup.cjs` uses SQLite `VACUUM INTO` to write a consistent copy to `/home/<account>/savelink-backups/linknest-<UTC>.db` while the site is running, verifies `PRAGMA quick_check`, prints the item count, and keeps the newest 7 copies. Run it once over SSH to confirm:
+
+```bash
+node /home/<account>/savelink/backup.cjs --keep 7
+ls -lh /home/<account>/savelink-backups
+```
+
+Restore a backup (replace the date/time with your file):
+
+```bash
+# 1. Stop the site process first: Web > Sites > your site > Stop (or kill it from Advanced > Processes).
+# 2. Move the current database aside and install the backup
+cd /home/<account>/savelink-data
+dir="retired-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$dir"
+for f in linknest.db linknest.db-wal linknest.db-shm; do [ -e "$f" ] && mv "$f" "$dir/"; done
+cp /home/<account>/savelink-backups/linknest-<UTC>.db linknest.db
+# 3. Open the site in a browser; the first request starts it again, then check /api/health and log in
+```
+
+Keep a copy off AlwaysData too (for example in your PC's Documents folder or a private cloud drive): `scp <account>@ssh-<account>.alwaysdata.net:/home/<account>/savelink-backups/linknest-*.db .` The 7 local copies share the same 1 GB disk, and a deleted account takes them with it.
+
+### 0.8 What was verified locally (and what has not)
+
+- Verified locally on Windows with the staged bundle booted through `alwaysdata-server.cjs` using a test `IP`/`PORT`: `/api/health`, `/login`, `/signup` and `/manifest.webmanifest` all returned 200, and `backup.cjs` produced a verified snapshot.
+- **Not yet verified on AlwaysData itself** (no account exists yet at the time of writing): actual cold-start time, RAM use under 256 MB, link extraction on real articles/videos, and the scheduled backup task. Treat the first launch as a trial until sections 0.6–0.7 pass.
+- If AlwaysData's 256 MB RAM or idle stops get in the way, fall back to Option B (Oracle Always Free) or Option C (your PC + Tailscale Funnel, which needs the PC on).
+
+### 0.9 Fallback — your PC + Tailscale Funnel
+
+If AlwaysData is too tight, or while waiting for an account, you can serve SaveLink from your own computer for $0 with Tailscale Funnel (`npm run build`, `npm run start`, then `tailscale funnel 3000`). Requests work from any device at your `https://<machine>.<tailnet>.ts.net` address, but only while your PC is on and online. In that setup set `COOKIE_SECURE=true` and `OAUTH_BASE_URL=https://<machine>.<tailnet>.ts.net` in `.env.local` (or your environment), and keep `ALLOW_PRIVATE_URLS=false`.
+
+---
+
+## Option B — Oracle Cloud Always Free runbook (sections 1–12)
 
 This is the runbook for running SaveLink on a single **Oracle Cloud Always Free Ampere A1** VM (**2 OCPU / 12 GB RAM / 200 GB Boot Volume**, **Ubuntu 24.04** arm64) with:
 
@@ -24,6 +203,9 @@ All deployment assets live in `deploy/`:
 | `deploy/systemd/*.service`, `*.timer` | Services and timers (installed to `/etc/systemd/system/`). |
 | `deploy/env/savelink.env.example` | App environment (installed to `/etc/savelink/savelink.env`). |
 | `deploy/env/backup.env.example` | Backup/Litestream/monitoring environment (installed to `/etc/savelink/backup.env`). |
+| `deploy/alwaysdata/` | Option A bundle builder (`build-bundle.mjs`), site launcher (`alwaysdata-server.cjs`) and DB backup helper (`backup.cjs`). |
+
+> **Files feature removed:** SaveLink no longer uploads, stores, shares or indexes files (section 0). The Oracle scripts and `deploy/env/savelink.env.example` still understand the legacy `shared_files`/`file_chunks` schema and `FILE_STORAGE_DIR`; with the feature removed those tables stay empty and the file set is empty, so the same backup and restore commands keep working. On AlwaysData use `deploy/alwaysdata/backup.cjs` instead (section 0.7).
 
 ---
 
@@ -608,4 +790,4 @@ Total for the current ~5.4 GB working set: roughly **$0/month**. Beyond the free
 - **No custom domain + Google OAuth Testing mode.** Testing mode is limited to 100 test users; add each Google account as a test user. Publishing the OAuth consent screen may require domain/branding verification depending on Google's rules.
 - **No built-in rate limiting or account recovery.** Funnel exposes the login page publicly. Use strong unique passwords or OAuth; for a private deployment use `tailscale serve` instead of Funnel so only tailnet devices can connect. Backups contain password hashes and session tokens (encrypted by restic) — protect the restic password and provider keys.
 - **Secrets on disk.** `/etc/savelink/savelink.env`, `/etc/savelink/backup.env` and `/etc/savelink/restic-password` are root-only (`0600`) and are included in Oracle volume backups, but not in restic snapshots (restic backs up only the stage directory). Keep the recovery kit in your password manager.
-- **Do not run `npm run seed` in production.** A fresh production start intentionally has zero users, items, groups and files.
+- **Do not run `npm run seed` in production.** A fresh production start intentionally has zero users, items and groups.

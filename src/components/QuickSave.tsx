@@ -138,7 +138,7 @@ export function QuickSave({
             {saved.item.title}
           </p>
           <p className="quick-save-saved-meta">
-            <span className="file-expiry expiry-permanent" data-testid="quick-save-permanent">
+            <span className="permanent-pill" data-testid="quick-save-permanent">
               <Check size={13} aria-hidden="true" />
               Permanent · kept with your account on every device
             </span>
@@ -176,7 +176,7 @@ export function QuickSave({
           <p className="eyebrow">Quick save</p>
           <h2 id="quick-save-heading">Keep this video or website link forever.</h2>
         </div>
-        <span className="files-hint">
+        <span className="quick-save-hint">
           <Sparkles size={15} aria-hidden="true" />
           Optional title &amp; tags · kept permanently
         </span>
