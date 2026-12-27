@@ -2,41 +2,145 @@
 
 SaveLink no longer includes file uploads, chunked transfer, public `/share/<token>` links, or document indexing. **Ask Your Nest** now answers only from your saved links (personal links and links in groups you belong to). The SQLite schema still creates the legacy `shared_files`, `file_chunks`, `file_index_status` and `file_passages` tables so existing databases and the backup tooling below keep working; they simply stay empty.
 
-There are three $0 paths:
+There are four free-tier deployment paths:
 
-| Option | Runs without your PC? | Rough effort | Notes |
-| --- | --- | --- | --- |
-| **A. AlwaysData Free** (section 0 below) | **Yes** | Medium | Managed Node.js hosting. 1 GB disk, 256 MB RAM, ¼ CPU, `*.alwaysdata.net` address, personal use, 3-day provider backups. Site process sleeps after 30 idle minutes by default and starts on the next request. **Not yet verified on AlwaysData** — see section 0.9. |
-| **B. Oracle Cloud Always Free** (sections 1–12) | **Yes** | High | Full VM with Tailscale Funnel, Litestream, restic and monitoring. Oracle signup/availability can be a hurdle; the rest of this file is that runbook. |
-| **C. Your PC + Tailscale Funnel** | No — PC stays on | Low | Free and simple, but the site is only online while your computer is awake and connected. See the note at the end of section 0. |
+| Option | Runs without your PC? | Rough effort | Card at signup? | Notes |
+| --- | --- | --- | --- | --- |
+| **A. Railway Free** (section 0 below) | **Yes** | Low | **No** | $0/month. Monthly usage credit, 1 vCPU / 0.5 GB RAM per service, 0.5 GB persistent volume, HTTPS on `*.up.railway.app`. Services sleep after 5–10 minutes without outbound traffic and wake on the next request. New accounts start on a 30-day Trial, then switch to Free. Deploying SaveLink here is not yet tested live — see sections 0.1, 0.3 and 0.6. |
+| **B. AlwaysData Free** (section 0A) | **Yes** | Medium | **Yes — credit/debit card validation required** (no charge) | AlwaysData's pricing page advertises "no credit card", but its live registration form requires validating a credit or debit card — checked December 26, 2026. **Skip this option if you have no card.** Otherwise: 1 GB disk, 256 MB RAM, ¼ CPU, `*.alwaysdata.net`, 30-minute idle stop, 3-day provider backups. |
+| **C. Oracle Cloud Always Free** (sections 1–12) | **Yes** | High | Yes (identity verification) | Full VM with Tailscale Funnel, Litestream, restic and monitoring. Oracle signup also asks for a payment card for identity verification; signup/availability can be a hurdle. |
+| **D. Your PC + Tailscale Funnel** (section 0B) | No — PC stays on | Low | **No** | Free, no hosting signup and no card, but the site is only online while your computer is awake and connected. |
+
+> **No Visa or credit/debit card?** Use **Option A — Railway Free (section 0)**. Do **not** start AlwaysData Free (Option B): its registration page requires credit/debit card validation even though its marketing says no card. AlwaysData's old bundle scripts stay in the repo only for people who do have a card.
 
 ---
 
-## 0. Option A — AlwaysData Free runbook (no paid plan, no PC left on)
+## 0. Option A — Railway Free runbook (no card, no PC left on)
+
+Railway Free is the best fit for SaveLink without a credit card: it runs the existing Next.js app as a normal Node server, gives it HTTPS and a persistent volume, and does **not** need your PC. Plan details below were checked against Railway's live documentation and staff replies on December 26, 2026. A deployment from this repo has not been run live yet — treat the first deploy as a trial (section 0.6).
+
+### 0.1 What Railway Free includes (and what it costs)
+
+- **Price:** $0/month, **no credit card required**. Official pricing docs checked December 26, 2026 list **$5 of usage credit per month**, while several Railway staff replies from November–December 2026 say **$1/month**. Check **Usage / Billing** in your workspace for the real amount. The credit resets monthly and does not roll over. With no card on file there are no overage charges: if the credit is used up, services stop until the next monthly cycle and the volume data stays.
+- **Resources:** 1 project, up to 3 services, each up to **1 vCPU and 0.5 GB RAM**; **1 volume up to 0.5 GB**; 1 bucket up to 10 GB. A personal SaveLink SQLite database is tiny, so 0.5 GB is plenty.
+- **Sleep and wake:** on Free, a service sleeps after **5–10 minutes without outbound traffic** and wakes on the next HTTP request. Sleeping costs no compute. The first request after a sleep can take a few seconds and may briefly return a 502 — retry it. Outbound traffic can keep a Free service awake and using credit, so `NEXT_TELEMETRY_DISABLED=1` is set in step 5 of section 0.2. SaveLink has no background workers or timers.
+- **Address:** one `https://<service>.up.railway.app` HTTPS domain per service. Free has no custom domain for container services; the generated domain is enough for the PWA, OAuth callbacks and the browser extension.
+- **Builds:** run on Railway from GitHub and are included in the plan. Railpack reads `.nvmrc`, installs dependencies, builds and starts the app (section 0.2).
+- **30-day Trial first:** every new account starts with a **30-day Trial** on top of Free: one-time $5 credit, higher limits (about 1 GB RAM and up to 5 services) and services do not sleep. The trial ends when 30 days pass **or** that $5 credit is spent, whichever comes first, and services stop. You then open the Plans page, click **Downgrade to Free**, and redeploy (section 0.3). Railway staff (December 24, 2026) say activating Free keeps existing volumes attached and cancels pending trial-volume deletion; a workspace left with no active plan can have its volumes deleted 30 days after credit expiry.
+- **Account verification:** connect your GitHub account at signup. Railway checks GitHub account age/activity automatically (not manually) at <https://railway.com/verify>. Accounts it cannot verify get a **Limited Trial**, which Railway docs warn has restricted outbound network access and limited ports. A Railway staff reply says HTTPS `443` still works on Limited Trial, but SaveLink fetching saved pages over outbound HTTPS has not been tested there. Switching from Trial to Free does **not** lift Limited Trial outbound limits for unverified accounts; verification — or optionally upgrading to the paid Hobby plan, which unlocks full access — does. Do not upgrade unless you decide to pay.
+- **Backups:** Railway docs describe volume backups (Backups tab, manual/scheduled snapshots, restore), but Railway staff replies in December 2026 say creating backups requires Pro/Enterprise and some backup actions are unavailable below Pro. Treat built-in backups as unavailable/unverified on Free and use the helper in section 0.5 plus off-Railway copies.
+
+### 0.2 Deploy SaveLink on Railway
+
+The repo is ready for Railway's dashboard-only setup: `.nvmrc` pins **Node 22.12.0** (matching `better-sqlite3@12.11.1`), and Railpack auto-detects everything else from `package.json` — install dependencies (`npm ci`), `npm run build`, then `npm run start` (which runs `next start`, listening on `0.0.0.0` and using Railway's injected `PORT`). No `railway.toml` or `railway.json` is used: Railway has **deprecated Config as Code** and new services cannot opt into it (existing files stop being read on January 1, 2027), so configure the service in the dashboard. Once GitHub is connected, pushing to `main` redeploys automatically.
+
+1. Go to <https://railway.com>, choose **Login**, and continue with GitHub (`satayaprakash720`). No card is requested for the Trial/Free path. Open <https://railway.com/verify> if Railway shows a verification prompt.
+2. Authorize the Railway GitHub app for the `satayaprakash720/savelink` repository (choose **Only select repositories** if offered).
+3. Choose **New Project → Deploy from GitHub repo → satayaprakash720/savelink**, branch `main`. If Railway asks about a plan, stay on the Trial/Free path — do not add a payment method. Wait for the build to install Node 22.12.0, install dependencies, run `npm run build`, and start `npm run start`.
+4. Attach the persistent volume **before** creating accounts or saving links: open the service and add a volume with mount path **`/data`** (dashboard labels vary — try the project canvas context menu, the Command Palette with `Ctrl+K` and search for volume, or **Settings → Volumes**; attach it to the SaveLink service if asked). Adding a volume restarts the service; wait for it to come back. The mount path must be `/data` because step 5 sets `DATABASE_PATH=/data/linknest.db`.
+5. Open the service's **Variables → Raw Editor** and add:
+
+   ```ini
+   DATABASE_PATH=/data/linknest.db
+   NODE_ENV=production
+   COOKIE_SECURE=true
+   NEXT_TELEMETRY_DISABLED=1
+   # Optional — AI summaries, transcription and grounded answers:
+   # OPENAI_API_KEY=...
+   # Optional — sign in with Google / GitHub:
+   # GOOGLE_CLIENT_ID=...
+   # GOOGLE_CLIENT_SECRET=...
+   # GITHUB_CLIENT_ID=...
+   # GITHUB_CLIENT_SECRET=...
+   ```
+
+   Leave `PORT` unset (Railway injects it and `next start` reads it). Leave `ALLOW_PRIVATE_URLS` unset (never `true` in production) and do not set `NEXT_PUBLIC_DEMO_ENABLED` (a build-time flag that shows the demo buttons). If you configure Google/GitHub OAuth, add `OAUTH_BASE_URL` after step 6. Never put your Railway password or anyone's private key in chat.
+6. Save/apply the variables (Railway redeploys), then open **Settings → Networking → Generate Domain** (also shown as **Public Networking**). Railway detects the port from the running service; if it asks for a target port, pick the detected/listed port (usually what `next start` logs; see Troubleshooting if the domain returns 502). Copy the `https://<service>.up.railway.app` address.
+   - If you configure OAuth, add `OAUTH_BASE_URL=https://<service>.up.railway.app` in Variables now and let the service redeploy. Callback URLs are `https://<service>.up.railway.app/api/auth/oauth/google/callback` and `.../github/callback`.
+   - Optional but recommended: **Settings → Deploy → Healthcheck Path** `/api/health` (timeout `180`). Healthchecks run during deploy; on sleeping services they do not keep it awake.
+7. Open `https://<service>.up.railway.app/api/health` — it should return `{"ok":true,"service":"savelink"}`. The first request after a sleep may take a few seconds; retry once if it returns 502. Then open `https://<service>.up.railway.app/signup` and create the first account. **Do not run `npm run seed`** (development/demo only).
+
+### 0.3 After the 30-day Trial: switch to Free (do not skip)
+
+- New accounts start on the **30-day Trial**, not Free. Trial services do not sleep, so they draw down the one-time $5 trial credit; the trial ends at 30 days or when that credit is spent, whichever comes first, and services stop. Watch **Usage** in the dashboard.
+- Around **day 25** (and sooner if the service stops), open <https://railway.com/workspace/plans>, scroll below the Hobby and Pro cards to "...or downgrade your workspace", and click **Downgrade to Free** (no card required). Then open the service and **Redeploy** (**Deployments → ⋯ → Redeploy**).
+- Railway staff (December 24, 2026) say activating Free keeps existing volumes attached and cancels pending trial-volume deletion. Do not leave the workspace with no active plan for 30+ days after the trial credit expires: Railway deletes volumes 30 days after credit expiry when no plan is active.
+- On Free the usage credit resets each month, and services sleep after 5–10 minutes without outbound traffic. If the credit runs out, the service stops until the next monthly cycle; open the service and redeploy to start it again. No card means no charge.
+- Because official docs and staff replies disagree on whether the monthly credit is **$5 or $1**, check **Usage / Billing** in your workspace after switching. If your workspace gets the smaller amount, watch usage closely; light request-driven use should still fit, but saving many large pages uses more.
+
+### 0.4 Verify the live deployment
+
+1. `/api/health` returns `{"ok":true,"service":"savelink"}` with `Cache-Control: no-store`.
+2. Save an article and a video from **Home**; confirm a summary appears. Saving requires outbound HTTPS from the container. If page fetches fail with network errors, the account may be on the **Limited Trial** (section 0.1) — check <https://railway.com/verify>. Switching to Free does not remove unverified-account outbound limits; if fetching stays blocked, use Option D (section 0B) or Option C (Oracle, sections 1–12).
+3. Open **Nest**, ask about the saved link (Ask Your Nest) and confirm a `[S1]` answer with a clickable source card.
+4. Create a group, generate an invite code, run a Recall session, try `/save`, and confirm no Files page or file-upload UI exists. `/app/files`, `/share/test`, `/api/files` and `/api/files/init` should return 404.
+5. Optional: configure Google/GitHub OAuth with the callback URLs from step 6 of section 0.2, then sign in through the provider.
+6. Confirm data survives a restart: **Deployments → Redeploy**, wait for the service to come back, sign in again, and check your saved link is still there (this proves the volume is mounted at `/data` and used).
+
+Troubleshooting:
+
+- **502 after idle:** retry once while the service wakes. If it persists, check the domain's target port in **Settings → Networking** matches the port in the deploy logs; if auto-detection picked the wrong port, add a variable `PORT=3000`, redeploy, and point the domain target port at `3000`.
+- **Build fails:** open the build logs. Confirm `.nvmrc` and `package-lock.json` are in the repo and Node resolves to `22.12.0`.
+- **SQLite/native module errors:** Railpack supports native Node modules and `.nvmrc` selects Node 22.12.0; check the first build logs for `better-sqlite3` before suspecting the database.
+- **Out of memory (0.5 GB limit):** large pages or several heavy requests at once can exceed the Free RAM cap. Try a smaller page, or use the fallbacks (Option D in section 0B, or Option C in sections 1–12).
+- **Data reset after redeploy:** confirm the volume is attached to the service with mount path `/data` and that `DATABASE_PATH=/data/linknest.db` is set.
+
+### 0.5 Backups on Railway Free
+
+The whole app state is `/data/linknest.db` (plus its `-wal`/`-shm` companions) on the mounted volume. There are no uploaded files to back up.
+
+- **Built-in Backups tab (verify before relying on it):** Railway docs describe manual/scheduled volume backups and restore, but Railway staff replies in December 2026 say creating manual backups and backup schedules require Pro/Enterprise and some backup operations are unavailable below Pro. On Free, treat built-in backups as unavailable/unverified unless your dashboard actually offers them.
+- **Snapshot with the helper (Railway CLI):** `deploy/alwaysdata/backup.cjs` uses SQLite `VACUUM INTO`, verifies the copy with `PRAGMA quick_check`, prints its size and item count, and keeps the newest `--keep` snapshots. Run it inside the running service:
+
+  ```bash
+  npx @railway/cli login
+  npx @railway/cli link          # choose the SaveLink project, environment and service
+  npx @railway/cli ssh -- node /app/deploy/alwaysdata/backup.cjs --out /data/backups --keep 7
+  npx @railway/cli volume files list /backups
+  npx @railway/cli volume files download /backups/linknest-<timestamp>.db ./linknest-backup.db
+  ```
+
+  The helper writes `linknest-<UTC>.db` under `/data/backups` inside the container; `DATABASE_PATH=/data/linknest.db` is already set in Variables. `railway volume files` paths are relative to the **volume root**, so `/backups/...` is the same as `/data/backups/...` in the container. If the CLI prompts for a volume, pass `--volume <name>` before the subcommand (for example, `railway volume files --volume <name> list /backups`). If `/app/deploy/alwaysdata/backup.cjs` is not found over SSH, run `pwd` and `ls` to locate the app directory.
+- **First SSH:** the CLI may prompt to register a local SSH key. If the service is asleep, open the site once to wake it; if SSH still cannot connect, redeploy and retry. Running the helper over `railway ssh` on a live Railpack container has not been live-verified yet (section 0.6).
+- **Keep a copy off Railway:** download the snapshot (command above) and store it privately. Snapshots left in `/data/backups` share the 0.5 GB volume and count toward usage, so keep only a few and prune old downloads.
+- **Restore:** do not copy over a live SQLite file while the server is writing. If your dashboard offers a volume restore, use it. Otherwise restore into a separate service/volume or an offline copy first, verify `/api/health` and sign-in, then switch over.
+
+### 0.6 What has been verified (and what has not)
+
+- Verified locally: the standard production build (`npm run build` / `npm run start`) serves `/api/health`, `/login`, `/signup` and `/manifest.webmanifest`; the SQLite backup helper produces a verified snapshot.
+- Plan details were checked against Railway's live docs and staff replies on December 26, 2026.
+- **Not yet verified live on Railway:** the first Railpack build of this repo, real memory use under the 0.5 GB RAM cap, outbound page fetching from Railway (and Limited Trial restrictions), cold-start latency after idle sleep, the `railway ssh` backup path, and the Trial → Free transition. Treat the first deploy (section 0.4) as the real test.
+- If Railway limits get in the way, use the PC fallback (Option D, section 0B) or the Oracle runbook (Option C, sections 1–12). Do not use AlwaysData Free unless you have a card to validate at signup (section 0A).
+
+---
+
+## 0A. Option B — AlwaysData Free runbook (requires card validation at signup)
+
+> **Card warning (checked December 26, 2026):** AlwaysData's pricing page says "no credit card", but the actual registration page at <https://www.alwaysdata.com/en/register/?p=2012> renders a **Credit card validation** field and a warning that you **must validate a credit or debit card to continue the sign-up** (PayZen; "you won't be charged any fees"). Without a valid card the "Create my profile" button stays disabled. **If you have no card, do not use this option — use Railway Free (section 0) or the PC fallback (section 0B).** The steps below apply only if you do have a card you are willing to validate.
 
 AlwaysData Free is a managed shared host (France), not a VPS: no root, no Docker, no always-on background programs. A **Node.js site** starts when the first HTTP request arrives and stops after an idle period (30 minutes by default). That suits SaveLink's request-driven Next.js server; in-process timers are not required (there are no upload/cleanup/index workers any more).
 
-### 0.1 Limits to know before you start
+### 0A.1 Limits to know before you start
 
 From AlwaysData's public pricing page and help docs (checked December 2026):
 
 - **Price:** €0/month, personal use only, one free account per person.
 - **Resources:** 1 GB SSD (sites, databases, backups you store, and emails share it), 256 MB RAM, ¼ CPU.
 - **Address:** sites can only use the account's `*.alwaysdata.net` address on Free (a custom domain for a site needs a paid plan).
-- **Backups:** AlwaysData keeps provider backups for **3 days**. Take your own database backups too (section 0.7).
+- **Backups:** AlwaysData keeps provider backups for **3 days**. Take your own database backups too (section 0A.7).
 - **Process lifetime:** the site process starts on the first request, stops after **30 idle minutes** by default, and restarts on the next request. Setting **Advanced → Idle time** to `0` asks AlwaysData not to stop it for inactivity, but it can still be stopped at any time (for example during maintenance), and Free does not allow 24/7 unattended programs.
 - **Inactivity:** log in to `https://admin.alwaysdata.com` at least every **120 days** while the profile is under a year old (then every 6 months, then yearly). A suspended profile is deleted after 30 days.
 - **Node.js:** choose Node.js **22** (recommended; 24 and 26 also work) under **Environment → Node.js** or in the site settings. The bundle ships native `better-sqlite3` binaries for Node 22, 24 and 26 only.
 
-### 0.2 Create the account and enable access
+### 0A.2 Create the account and enable access
 
-1. Register for the **Free** plan at <https://www.alwaysdata.com/en/register/?p=2012>. Do not upgrade to a paid plan.
+1. Register for the **Free** plan at <https://www.alwaysdata.com/en/register/?p=2012>. Do not upgrade to a paid plan. As the warning above says, the signup form requires validating a credit or debit card (no fee is charged by AlwaysData).
 2. Pick an account name, e.g. `savelinkmy`. Your admin panel is <https://admin.alwaysdata.com>, your home directory is `/home/<account>/`, and your free site address will be `https://<account>.alwaysdata.net` (confirm it under **Domains**).
 3. Under **Environment → Node.js**, select **22** as the default version.
 4. Optional but recommended: create an SSH key on your PC (`ssh-keygen -t ed25519` in PowerShell if you do not have one), then add the **public** key (`%USERPROFILE%\.ssh\id_ed25519.pub`) in **Remote access → SSH/SFTP → SSH keys**. Never share a private key or your AlwaysData password in chat.
 5. Connect over SSH: `ssh <account>@ssh-<account>.alwaysdata.net` (port 22; the same login and password work). The browser fallback is `https://ssh-<account>.alwaysdata.net` (slow, but usable).
 
-### 0.3 Build the Linux bundle on your PC
+### 0A.3 Build the Linux bundle on your PC
 
 ```powershell
 cd C:\Users\USER\linknest
@@ -50,7 +154,7 @@ This runs `next build` with `SAVELINK_STANDALONE=1`, producing `.next/standalone
 
 Nothing from your local `data/` folder or `.env*` files is included. The build needs `curl` and `tar` on your PATH and internet access to GitHub releases for the three SQLite binaries.
 
-### 0.4 Upload and extract on AlwaysData
+### 0A.4 Upload and extract on AlwaysData
 
 From PowerShell on your PC (replace `<account>`):
 
@@ -85,7 +189,7 @@ Each previous bundle is about 70 MB unpacked and the bundle ships three native S
 
 The database is stored outside the app folder at `/home/<account>/savelink-data/linknest.db` by default, so replacing `savelink/` never touches your data.
 
-### 0.5 Create the Node.js site
+### 0A.5 Create the Node.js site
 
 In **Web → Sites → Add a site**:
 
@@ -119,7 +223,7 @@ OAUTH_BASE_URL=https://<account>.alwaysdata.net
 - Leave `ALLOW_PRIVATE_URLS` unset (never `true`) in production. `NEXT_PUBLIC_DEMO_ENABLED` is not shown on the server.
 - OAuth and AI keys are optional; without an `OPENAI_API_KEY` everything works locally with the extractive summarizer and quoted-passage Ask Your Nest (no file indexing). OAuth buttons appear only when both the client ID and secret are set; callback URLs must be `https://<account>.alwaysdata.net/api/auth/oauth/<google|github>/callback`.
 
-### 0.6 First launch and verification
+### 0A.6 First launch and verification
 
 Open `https://<account>.alwaysdata.net/api/health` — it should return `{"ok":true,"service":"savelink"}` with `Cache-Control: no-store`. The first request after idle may take a few seconds while AlwaysData starts the process.
 
@@ -138,7 +242,7 @@ If the site does not start:
 - `EADDRINUSE` / binding errors: confirm the command is `node /home/<account>/savelink/alwaysdata-server.cjs` (not `npm start`) so the wrapper can bind to AlwaysData's `IP`/`PORT`.
 - Check **Advanced → Processes** to confirm the site is running and see memory use.
 
-### 0.7 Backups and restore on AlwaysData
+### 0A.7 Backups and restore on AlwaysData
 
 The whole app state is the SQLite database `/home/<account>/savelink-data/linknest.db` (WAL mode). AlwaysData's 3-day provider backups are a safety net, not a full backup plan.
 
@@ -169,19 +273,29 @@ cp /home/<account>/savelink-backups/linknest-<UTC>.db linknest.db
 
 Keep a copy off AlwaysData too (for example in your PC's Documents folder or a private cloud drive): `scp <account>@ssh-<account>.alwaysdata.net:/home/<account>/savelink-backups/linknest-*.db .` The 7 local copies share the same 1 GB disk, and a deleted account takes them with it.
 
-### 0.8 What was verified locally (and what has not)
+### 0A.8 What was verified locally (and what has not)
 
 - Verified locally on Windows with the staged bundle booted through `alwaysdata-server.cjs` using a test `IP`/`PORT`: `/api/health`, `/login`, `/signup` and `/manifest.webmanifest` all returned 200, and `backup.cjs` produced a verified snapshot. The standalone server used about **101 MB RSS / 123 MB private memory** after those page loads, leaving roughly half of the 256 MB AlwaysData Free allowance for request work — parsing a large page could spike above that, so watch memory in **Advanced → Processes**.
-- **Not yet verified on AlwaysData itself** (no account exists yet at the time of writing): actual cold-start time, RAM use under 256 MB on real traffic, link extraction on real articles/videos, and the scheduled backup task. Treat the first launch as a trial until sections 0.6–0.7 pass.
-- If AlwaysData's 256 MB RAM or idle stops get in the way, fall back to Option B (Oracle Always Free) or Option C (your PC + Tailscale Funnel, which needs the PC on).
-
-### 0.9 Fallback — your PC + Tailscale Funnel
-
-If AlwaysData is too tight, or while waiting for an account, you can serve SaveLink from your own computer for $0 with Tailscale Funnel (`npm run build`, `npm run start`, then `tailscale funnel 3000`). Requests work from any device at your `https://<machine>.<tailnet>.ts.net` address, but only while your PC is on and online. In that setup set `COOKIE_SECURE=true` and `OAUTH_BASE_URL=https://<machine>.<tailnet>.ts.net` in `.env.local` (or your environment), and keep `ALLOW_PRIVATE_URLS=false`.
+- **Not yet verified on AlwaysData itself** (no account exists yet at the time of writing): actual cold-start time, RAM use under 256 MB on real traffic, link extraction on real articles/videos, and the scheduled backup task. Treat the first launch as a trial until sections 0A.6–0A.7 pass.
+- If AlwaysData's 256 MB RAM or idle stops get in the way, use Railway Free (section 0), fall back to Option C (Oracle Always Free, sections 1–12), or Option D (your PC + Tailscale Funnel, section 0B, which needs the PC on).
 
 ---
 
-## Option B — Oracle Cloud Always Free runbook (sections 1–12)
+## 0B. Option D — Your PC + Tailscale Funnel (fallback; PC stays on)
+
+If you have no card, no cloud account, or want a simple fallback while setting up Railway, you can serve SaveLink from your own computer for $0 with Tailscale Funnel — no hosting signup and no card, just a free Tailscale account (enables HTTPS certificates and Funnel for your tailnet). It is only online while your PC is on and online:
+
+```bash
+npm run build
+npm run start
+tailscale funnel 3000
+```
+
+`next start` listens on `0.0.0.0:3000` by default, and `tailscale funnel 3000` exposes it at your `https://<machine>.<tailnet>.ts.net` address so any phone or computer can reach it without Tailscale installed. In `.env.local` (or your environment) set `COOKIE_SECURE=true` and `OAUTH_BASE_URL=https://<machine>.<tailnet>.ts.net`; keep `ALLOW_PRIVATE_URLS` unset/false and do not set `NEXT_PUBLIC_DEMO_ENABLED`. The PWA, browser extension, OAuth and normal sign-in all work this way; public `/share/<token>` file links no longer exist. For an always-on version on a free VM with Tailscale Funnel, Litestream and restic, see Option C (sections 1–12).
+
+---
+
+## Option C — Oracle Cloud Always Free runbook (sections 1–12)
 
 This is the runbook for running SaveLink on a single **Oracle Cloud Always Free Ampere A1** VM (**2 OCPU / 12 GB RAM / 200 GB Boot Volume**, **Ubuntu 24.04** arm64) with:
 
@@ -207,9 +321,9 @@ All deployment assets live in `deploy/`:
 | `deploy/systemd/*.service`, `*.timer` | Services and timers (installed to `/etc/systemd/system/`). |
 | `deploy/env/savelink.env.example` | App environment (installed to `/etc/savelink/savelink.env`). |
 | `deploy/env/backup.env.example` | Backup/Litestream/monitoring environment (installed to `/etc/savelink/backup.env`). |
-| `deploy/alwaysdata/` | Option A bundle builder (`build-bundle.mjs`), site launcher (`alwaysdata-server.cjs`) and DB backup helper (`backup.cjs`). |
+| `deploy/alwaysdata/` | AlwaysData Free bundle builder (`build-bundle.mjs`) and site launcher (`alwaysdata-server.cjs`); `backup.cjs` is the shared SQLite helper used by Railway (section 0.5) and AlwaysData (section 0A.7). |
 
-> **Files feature removed:** SaveLink no longer uploads, stores, shares or indexes files (section 0). The Oracle scripts and `deploy/env/savelink.env.example` still understand the legacy `shared_files`/`file_chunks` schema and `FILE_STORAGE_DIR`; with the feature removed those tables stay empty and the file set is empty, so the same backup and restore commands keep working. On AlwaysData use `deploy/alwaysdata/backup.cjs` instead (section 0.7).
+> **Files feature removed:** SaveLink no longer uploads, stores, shares or indexes files (sections 0, 0A and 0B). The Oracle scripts and `deploy/env/savelink.env.example` still understand the legacy `shared_files`/`file_chunks` schema and `FILE_STORAGE_DIR`; with the feature removed those tables stay empty and the file set is empty, so the same backup and restore commands keep working. On AlwaysData use `deploy/alwaysdata/backup.cjs` instead (section 0A.7).
 
 ---
 
@@ -255,6 +369,8 @@ Both streams are written to **Backblaze B2** and **Cloudflare R2** on every run.
 Files larger than 2 GB (`LARGE_FILE_THRESHOLD_BYTES=2147483648`) expire 3 days after upload and the app's cleanup worker deletes their bytes. They are intentionally **not** part of the 7/4/6 long-term history: they only live in the two most recent `large` snapshots. With backups every 5 minutes, an expired or deleted large file disappears from the `large` stream within about 10 minutes and is pruned. A file exactly 2 GB is permanent; `2 GB + 1 byte` expires.
 
 > If you change `LARGE_FILE_THRESHOLD_BYTES` or the 3-day TTL, update it in **both** `/etc/savelink/savelink.env` (the app's upload policy) and `/etc/savelink/backup.env` (backup classification), then restart `savelink` and litestream/backup units. The defaults are already set in both templates.
+
+> **Legacy file rows only:** since the Files feature was removed, new deployments have no uploaded files or file tables with rows, so in practice every backup is database-only. The permanent/large split and file verification above remain implemented and documented for older databases that still contain file rows.
 
 ---
 
@@ -349,7 +465,7 @@ tailscale funnel status
 
 The first Funnel command may print a confirmation URL to enable Funnel for the tailnet; open it once as the tailnet admin. Verify with `curl -fsS https://<vm>.<tailnet>.ts.net/api/health` once the app is started (step 6).
 
-> **Private alternative:** if only devices on your tailnet (and the extension on those devices) need access, use `sudo tailscale serve --bg 3000` instead of Funnel. You then get `https://<vm>.<tailnet>.ts.net` reachable only through Tailscale. Funnel is required if you want public `/share/<token>` links or access from devices without Tailscale.
+> **Private alternative:** if only devices on your tailnet (and the extension on those devices) need access, use `sudo tailscale serve --bg 3000` instead of Funnel. You then get `https://<vm>.<tailnet>.ts.net` reachable only through Tailscale. Funnel is required if you want access from devices without Tailscale (for example, phones outside your tailnet); public `/share/<token>` file links no longer exist.
 
 ---
 

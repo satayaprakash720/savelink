@@ -435,6 +435,46 @@ describe("SaveLink deployment files", () => {
     }
   });
 
+  it("documents Railway Free without a card and avoids deprecated Config as Code", () => {
+    const doc = readText("DEPLOY.md");
+    for (const needle of [
+      "Railway Free",
+      "No Visa or credit/debit card",
+      "no credit card required",
+      "Credit card validation",
+      "skip this option if you have no card",
+      "railway.com/verify",
+      "Limited Trial",
+      "Downgrade to Free",
+      "DATABASE_PATH=/data/linknest.db",
+      "NEXT_TELEMETRY_DISABLED=1",
+      "Generate Domain",
+      "railway ssh",
+      "railway volume files",
+      "Config as Code",
+      "deprecated",
+      "railway.toml",
+      "$5",
+      "$1",
+      "Hobby",
+      "VACUUM INTO",
+      "Pro/Enterprise",
+      "Option D",
+      "section 0B",
+      "Not yet verified live",
+    ]) {
+      expect(doc.toLowerCase()).toContain(needle.toLowerCase());
+    }
+    // The fallback runbook lives in section 0B; old section 0.9/0A.9 links
+    // should not survive the Railway/AlwaysData renumbering.
+    expect(doc).not.toMatch(/section 0\.9\b|section 0A\.9\b/);
+    // Railway deprecated Config as Code (new services cannot opt in), so no
+    // railway.toml/railway.json should be committed; .nvmrc pins Node for Railpack.
+    expect(fs.existsSync(path.join(REPO_ROOT, "railway.toml"))).toBe(false);
+    expect(fs.existsSync(path.join(REPO_ROOT, "railway.json"))).toBe(false);
+    expect(readText(".nvmrc").trim()).toBe("22.12.0");
+  });
+
   it("exposes a lightweight unauthenticated health endpoint", async () => {
     const response = healthGET();
     expect(response.status).toBe(200);
@@ -448,7 +488,6 @@ describe("SaveLink deployment files", () => {
     for (const needle of [
       "Continue with Google",
       "Continue with GitHub",
-      "Continue with GitHub",
       "GOOGLE_CLIENT_ID",
       "GITHUB_CLIENT_ID",
       "OAUTH_BASE_URL",
@@ -460,6 +499,12 @@ describe("SaveLink deployment files", () => {
       "Save link to SaveLink",
       "DEPLOY.md",
       "extension:build",
+      "Railway Free",
+      "NEXT_TELEMETRY_DISABLED",
+      "DATABASE_PATH=/data/linknest.db",
+      "credit/debit card",
+      "section 0B",
+      "not yet verified",
     ]) {
       expect(readme).toContain(needle);
     }

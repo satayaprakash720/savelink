@@ -57,7 +57,7 @@ The seeded demo includes a Deep Work article, a study-habits video, a Myanmar re
 
 ## Environment variables
 
-All are optional for local use. Copy `.env.example` to `.env.local` and edit. On AlwaysData Free, set them in the Node.js site's **Environment** field instead (see [DEPLOY.md](DEPLOY.md) section 0).
+All are optional for local use. Copy `.env.example` to `.env.local` and edit. On Railway Free (no card, no PC needed), set them in the service's **Variables** panel (see [DEPLOY.md](DEPLOY.md) section 0). AlwaysData Free is documented in section 0A, but its signup requires credit/debit card validation — skip it if you have no card.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -69,13 +69,14 @@ All are optional for local use. Copy `.env.example` to `.env.local` and edit. On
 | `ASSISTANT_WEB_SEARCH` | `true` | When `true`, Nest can add public web picks for discovery requests and optional extra reading for learning check-ins. Set `false` to keep it library-only. |
 | `GOOGLE_SEARCH_API_KEY` | empty | Optional Google Programmable Search (Custom Search JSON API) key. Needs `GOOGLE_SEARCH_CX` too. |
 | `GOOGLE_SEARCH_CX` | empty | Optional Programmable Search Engine ID (`GOOGLE_CSE_ID` is accepted as an alias). When both Google values are set, Nest asks Google first ("Google picks") and falls back to public DuckDuckGo if Google fails or returns nothing. |
-| `COOKIE_SECURE` | auto (from request HTTPS/`x-forwarded-proto`) | Session cookies are marked `Secure` only when the request itself is HTTPS, so production builds work over plain LAN HTTP (`http://192.168.x.x`) on phones. Set `true` to force Secure cookies or `false` to force them off. |
+| `COOKIE_SECURE` | auto (from request HTTPS/`x-forwarded-proto`) | Session cookies are marked `Secure` only when the request itself is HTTPS, so production builds work over plain LAN HTTP (`http://192.168.x.x`) on phones. Set `true` to force Secure cookies (recommended on Railway, AlwaysData and Oracle, all HTTPS) or `false` to force them off. |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | empty | Optional Google OAuth Web client. Both must be set for **Continue with Google** to appear on login/signup. |
 | `GITHUB_CLIENT_ID` / `GITHUB_CLIENT_SECRET` | empty | Optional GitHub OAuth App. Both must be set for **Continue with GitHub** to appear on login/signup. |
-| `OAUTH_BASE_URL` | derived from request | Public HTTPS origin used to build OAuth callback URLs (e.g. `https://<account>.alwaysdata.net` or `https://<vm>.<tailnet>.ts.net`). Required in production behind a proxy; without it, only localhost/127.0.0.1 HTTP or the request's own HTTPS origin is accepted for OAuth. |
-| `DATABASE_PATH` | `./data/linknest.db` | SQLite database file, relative to the project root or absolute. The AlwaysData wrapper defaults it to `/home/<account>/savelink-data/linknest.db`. |
+| `OAUTH_BASE_URL` | derived from request | Public HTTPS origin used to build OAuth callback URLs (e.g. `https://<service>.up.railway.app`, `https://<account>.alwaysdata.net` or `https://<vm>.<tailnet>.ts.net`). Required in production behind a proxy; on Railway Free set it to the generated domain after **Generate Domain**. Without it, only localhost/127.0.0.1 HTTP or the request's own HTTPS origin is accepted for OAuth. |
+| `DATABASE_PATH` | `./data/linknest.db` | SQLite database file, relative to the project root or absolute. On Railway Free set `/data/linknest.db` on the volume mounted at `/data`. The AlwaysData wrapper defaults it to `/home/<account>/savelink-data/linknest.db`. |
+| `NEXT_TELEMETRY_DISABLED` | unset | Set `1` on Railway Free to stop Next.js telemetry from sending outbound traffic that can keep the sleeping service awake and spending credit. |
 | `ALLOW_PRIVATE_URLS` | `false` | **Testing only.** Allows SaveLink to fetch localhost/private IPs (needed by the E2E fixture pages). Never enable in production. |
-| `NEXT_PUBLIC_DEMO_ENABLED` | unset | Shows the demo-account button in production builds. Read at build time. |
+| `NEXT_PUBLIC_DEMO_ENABLED` | unset | Shows the demo-account button in production builds. Read at build time; do not set it on public deployments. |
 
 ---
 
@@ -240,17 +241,20 @@ npm run start
 npx next start -H 0.0.0.0 -p 8000
 ```
 
-To deploy to AlwaysData Free so it runs without keeping your PC on, build the self-contained bundle with `npm run deploy:alwaysdata:bundle` and follow **[DEPLOY.md](DEPLOY.md) section 0**. To keep it on your own PC while exposing it through Tailscale Funnel, use the same build/start commands and see DEPLOY.md section 0.9.
+To deploy to **Railway Free** so it runs without keeping your PC on — **$0/month, no credit card, no PC** — push this repo to GitHub and follow **[DEPLOY.md](DEPLOY.md) section 0**: connect `satayaprakash720/savelink` on Railway, deploy with the built-in Railpack defaults, add a volume mounted at `/data`, set `DATABASE_PATH=/data/linknest.db`, `COOKIE_SECURE=true` and `NEXT_TELEMETRY_DISABLED=1`, generate a domain, and set `OAUTH_BASE_URL` to that domain if you use OAuth. No `railway.toml` is needed (Railway deprecated Config as Code for new services); `.nvmrc` pins Node 22.12.0 for Railpack.
+
+To keep it on your own PC while exposing it through Tailscale Funnel (no hosting signup, but the PC must stay on), use the same build/start commands and see [DEPLOY.md](DEPLOY.md) section 0B. AlwaysData Free is documented in section 0A, but its signup requires credit/debit card validation — skip it if you have no card.
 
 - **HTTPS & cookies**: sessions use an `httpOnly`, `SameSite=Lax` cookie. By default the `Secure` flag follows the request protocol (including `X-Forwarded-Proto` behind a proxy), so a production build served over plain LAN HTTP still signs phones in. Set `COOKIE_SECURE=true` to force Secure cookies behind HTTPS or `COOKIE_SECURE=false` to force them off.
 - **Storage**: all app data lives in one SQLite database (`data/linknest.db` by default, WAL mode). Back up the database file (and its `-wal`/`-shm` companions, or use the SQLite backup/VACUUM INTO helper) — there are no uploaded files to back up. The app is designed for a single Node process; SQLite WAL handles concurrent reads/writes within that process.
 - **Data model**: users (with unique chosen or auto-generated usernames), sessions, groups, group members, items, `link_cache`, and the legacy `shared_files`, `file_chunks`, `file_index_status`, `file_passages` tables (kept for schema and backup-tool compatibility; they stay empty). Passwords are hashed with bcrypt. Session tokens are stored hashed with a 30-day expiry.
-- **No background workers**: the large-file cleanup and document-index workers were removed with the Files feature. Ask Your Nest retrieves saved-link passages on demand. On AlwaysData, the site process can sleep when idle and restart on the next request; nothing depends on a timer staying alive.
-- **AlwaysData Free**: the bundle built by `npm run deploy:alwaysdata:bundle` includes Linux x64 `better-sqlite3` binaries for Node.js 22, 24 and 26, maps AlwaysData's `IP`/`PORT` to Next.js, and defaults the database to `/home/<account>/savelink-data/linknest.db`. Free-plan limits (1 GB disk, 256 MB RAM, ¼ CPU, 30-minute idle sleep by default, 3-day provider backups, personal use) and the full runbook are in DEPLOY.md section 0.
-- **Legacy backup scripts**: the `deploy/` Oracle/Tailscale/Litestream/restic scripts still recognize `shared_files` and `FILE_STORAGE_DIR`; with Files removed those tables are empty and the file lists are empty, so the scripts keep working. `deploy/alwaysdata/backup.cjs` is the simple database backup helper for AlwaysData.
+- **No background workers**: the large-file cleanup and document-index workers were removed with the Files feature. Ask Your Nest retrieves saved-link passages on demand. On Railway Free, the service sleeps after 5–10 minutes without outbound traffic and wakes on the next request; on AlwaysData the site process stops after 30 idle minutes by default and restarts on the next request. Nothing depends on a timer staying alive; set `NEXT_TELEMETRY_DISABLED=1` on Railway so telemetry does not keep the service awake.
+- **Railway Free (no card, no PC needed)**: `.nvmrc` pins Node 22.12.0. Railpack runs `npm ci`, `npm run build` and `npm run start`; the app stores its database at `/data/linknest.db` on the mounted 0.5 GB volume. Free-plan details (checked December 26, 2026): $0/month, no credit card, monthly usage credit (official docs say $5/month; some staff replies say $1/month — check the dashboard's Usage/Billing), 1 vCPU / 0.5 GB RAM per service, HTTPS on `*.up.railway.app`, and sleep after 5–10 minutes without outbound traffic. New accounts start on a 30-day Trial (one-time $5 credit, no sleeping) and must switch to Free on the Plans page before or after day 30. Built-in volume backups are unverified/unavailable on Free; use `deploy/alwaysdata/backup.cjs` over `railway ssh` (DEPLOY.md section 0.5). Live deployment of this repo on Railway is not yet verified (section 0.6).
+- **AlwaysData Free (requires card validation at signup)**: the bundle built by `npm run deploy:alwaysdata:bundle` includes Linux x64 `better-sqlite3` binaries for Node.js 22, 24 and 26, maps AlwaysData's `IP`/`PORT` to Next.js, and defaults the database to `/home/<account>/savelink-data/linknest.db`. Free-plan limits (1 GB disk, 256 MB RAM, ¼ CPU, 30-minute idle sleep by default, 3-day provider backups, personal use) and the full runbook are in DEPLOY.md section 0A. AlwaysData's signup form requires validating a credit or debit card (no charge) even though its pricing page says "no credit card" — do not choose it if you have no card.
+- **Legacy backup scripts**: the `deploy/` Oracle/Tailscale/Litestream/restic scripts still recognize `shared_files` and `FILE_STORAGE_DIR`; with Files removed those tables are empty and the file lists are empty, so the scripts keep working. `deploy/alwaysdata/backup.cjs` is the simple SQLite backup helper used on Railway (section 0.5) and AlwaysData (section 0A.7).
 - **Secrets**: keep `.env.local` out of version control (already in `.gitignore`). The API key never reaches the browser.
 - **No built-in rate limiting, email verification for password signups, or password reset.** OAuth sign-in accepts only emails the provider reports as verified, but password signups are not email-verified. Add rate limiting before exposing the app to a wide public audience, and never set `ALLOW_PRIVATE_URLS=true` on a public server.
-- **Serverless hosting caveat**: a local SQLite file needs a persistent filesystem. Use a VPS/container with a volume or a managed host like AlwaysData, not an ephemeral serverless function, unless you swap the storage layer.
+- **Serverless hosting caveat**: a local SQLite file needs a persistent filesystem. Use a container with a mounted volume (Railway Free, mount `/data`) or a VM (Oracle), not an ephemeral serverless function without a disk, unless you swap the storage layer. On Railway Free, attach the volume before saving data.
 - **Cache**: `link_cache` holds only public extracted/analyzed information keyed by canonical URL. Notes and per-user edits live only in `items`.
 
 ---
@@ -265,7 +269,7 @@ GOOGLE_CLIENT_ID=
 GOOGLE_CLIENT_SECRET=
 GITHUB_CLIENT_ID=
 GITHUB_CLIENT_SECRET=
-# Public HTTPS origin used for OAuth callbacks, e.g. https://<account>.alwaysdata.net
+# Public HTTPS origin used for OAuth callbacks, e.g. https://<service>.up.railway.app
 OAUTH_BASE_URL=
 ```
 
@@ -287,7 +291,7 @@ OAUTH_BASE_URL=
 - The first OAuth sign-in creates an account with that verified email, the provider display name, and a generated unique `@username`.
 - If an existing email/password account uses the same verified email, the OAuth identity is linked to that account automatically. Previously created password accounts keep working with password login.
 - OAuth-only accounts have no password, so they cannot sign in through the password form.
-- If the user cancels the provider consent screen, they return to the login page with a clean error message (no stack trace). `OAUTH_BASE_URL` should be set to the public HTTPS origin when running behind a proxy such as Tailscale Funnel or AlwaysData.
+- If the user cancels the provider consent screen, they return to the login page with a clean error message (no stack trace). `OAUTH_BASE_URL` should be set to the public HTTPS origin when running behind a proxy such as Tailscale Funnel, Railway's generated domain or AlwaysData.
 
 ---
 
@@ -300,7 +304,7 @@ OAUTH_BASE_URL=
 - **Keyboard shortcut:** press `Ctrl+Shift+S` (`Cmd+Shift+S` on Mac) to save the current tab instantly to **Just me** in the background — no tab is opened and the page is not reloaded. The toolbar badge flashes ✓ and a notification says **Saved to SaveLink** (or **Already saved** if the link is already in your library). If you are not signed in, the badge shows ! and the notification says **Sign in to SaveLink**; clicking it opens the SaveLink login page. To change the shortcut, use `chrome://extensions/shortcuts`, `edge://extensions/shortcuts`, or Firefox's **Manage Extension Shortcuts** (Add-ons → gear icon).
 - **Toolbar popup:** click the SaveLink icon to edit the prefilled title and URL, add tags and a note, choose **Just me** or one of your groups, and click **Save to SaveLink**. The popup shows **Connected as <name>** when signed in, or a **Sign in to SaveLink** button when not. "I've signed in - check again" refreshes the connection after signing in through a new tab.
 - **Right-click context menus:** **Save page to SaveLink** on a page, or **Save link to SaveLink** on a hyperlink, both save to **Just me** in the background.
-- **Options page:** enter your SaveLink address (for example `https://<account>.alwaysdata.net` or `http://localhost:8000`) and click **Connect**. The browser asks for permission to access **only that site** (the extension requests an optional host permission for that single origin; `https://` is required for remote sites, plain `http://` only works for `localhost`/`127.0.0.1`). **Disconnect** revokes the permission and forgets the address.
+- **Options page:** enter your SaveLink address (for example `https://<service>.up.railway.app` or `http://localhost:8000`) and click **Connect**. The browser asks for permission to access **only that site** (the extension requests an optional host permission for that single origin; `https://` is required for remote sites, plain `http://` only works for `localhost`/`127.0.0.1`). **Disconnect** revokes the permission and forgets the address.
 - **Privacy:** the extension stores only the SaveLink site address in extension storage and talks only to that origin. It uses your existing browser session cookie (`fetch` with `credentials: "include"`) to call `GET /api/me`, `GET /api/groups` and `POST /api/items` — it never asks for or stores your SaveLink password or session token. Sign-in happens on the SaveLink site itself; OAuth sign-in works in the normal browser session too.
 - **What can't be saved:** browser-internal pages (`chrome://`, `edge://`, `about:`, `moz-extension://`, view-source and similar), local `file://` URLs, and browser store pages (Chrome Web Store, Microsoft Edge Add-ons, Firefox Add-ons) are rejected with a clear message. Only `http://` and `https://` pages can be saved. The extension is desktop-only.
 
@@ -323,7 +327,7 @@ Install for testing:
 - **Edge:** open `edge://extensions`, enable **Developer mode**, click **Load unpacked**, and choose `extension/dist/chrome`.
 - **Firefox:** open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and choose `extension/dist/firefox/manifest.json`. Temporary add-ons are removed when Firefox restarts. For a persistent install use Firefox Developer Edition/Nightly with `xpinstall.signatures.required` set to `false` in `about:config` (load `extension/dist/firefox`), or sign the zip through addons.mozilla.org; release Firefox requires signed add-ons.
 
-After installing or rebuilding the extension, open its **Settings/Options** page, enter your SaveLink address (e.g. `https://<account>.alwaysdata.net`, `https://<vm>.<tailnet>.ts.net`, or `http://localhost:8000`), click **Connect**, and allow access to that site only. Sign in to SaveLink in the same browser, then test with the shortcut, popup, and right-click menus. Extension files are shared between browsers in `extension/`; only the generated `extension/dist/` manifests differ.
+After installing or rebuilding the extension, open its **Settings/Options** page, enter your SaveLink address (e.g. `https://<service>.up.railway.app`, `https://<vm>.<tailnet>.ts.net`, or `http://localhost:8000`), click **Connect**, and allow access to that site only. Sign in to SaveLink in the same browser, then test with the shortcut, popup, and right-click menus. Extension files are shared between browsers in `extension/`; only the generated `extension/dist/` manifests differ.
 
 ---
 
@@ -331,9 +335,10 @@ After installing or rebuilding the extension, open its **Settings/Options** page
 
 For complete step-by-step runbooks, see **[DEPLOY.md](DEPLOY.md)**. It covers:
 
-- **Option A — AlwaysData Free (`$0`, no PC needed):** build the Linux bundle with `npm run deploy:alwaysdata:bundle`, upload it over SSH, create a Node.js site, and run the database backup helper on a scheduled task. No paid plan, no credit card-backed cloud account needed. Limits and the unverified-on-AlwaysData caveat are called out in DEPLOY.md section 0.
-- **Option B — Oracle Cloud Always Free:** provisioning an **Oracle Cloud Always Free Ampere A1** VM (2 OCPU / 12 GB RAM / 200 GB Boot Volume, Ubuntu 24.04), exposing the app through **Tailscale Funnel** with HTTPS while Next.js listens only on `127.0.0.1:3000`, one-command installation (`deploy/scripts/install.sh`), systemd services and timers, **Litestream** continuous SQLite replication to **Backblaze B2**, encrypted **restic** backups to **Backblaze B2 + Cloudflare R2** every 5 minutes (7 daily / 4 weekly / 6 monthly), a **weekly automated restore drill** verifying `PRAGMA integrity_check`, DB SHA-256, row counts and sample files, **Healthchecks.io** dead-man's-switch pings, **UptimeRobot** monitoring of `/api/health`, Oracle volume backups, the recovery kit, point-in-time DB recovery, and the full restore/DR procedures.
-- **Option C — Your PC + Tailscale Funnel:** free and simple, but only online while your PC is on.
+- **Option A — Railway Free (`$0`, no card, no PC needed):** connect `satayaprakash720/savelink` on Railway, let Railpack run `npm ci` / `npm run build` / `npm run start` (Node 22.12.0 from `.nvmrc`), mount a volume at `/data`, set the database, cookie and telemetry variables, and generate a `*.up.railway.app` HTTPS domain. Free includes 1 vCPU / 0.5 GB RAM per service, a 0.5 GB volume, a monthly usage credit (dashboard is authoritative: official docs say $5/month, some staff replies say $1/month), sleep after 5–10 minutes without outbound traffic, no credit card and no overage charges. New accounts start on a 30-day Trial and must switch to Free; outbound access on unverified/Limited Trial accounts is restricted, and built-in volume backups are unverified/unavailable on Free (use `deploy/alwaysdata/backup.cjs` over `railway ssh`). Live deployment is not yet verified — see DEPLOY.md sections 0.1–0.6.
+- **Option B — AlwaysData Free (`$0`, requires credit/debit card validation at signup):** build the Linux bundle with `npm run deploy:alwaysdata:bundle`, upload it over SSH, create a Node.js site, and run the database backup helper on a scheduled task. Skip this if you have no card (card warning checked December 26, 2026); limits and the unverified-on-AlwaysData caveat are in DEPLOY.md section 0A.
+- **Option C — Oracle Cloud Always Free:** provisioning an **Oracle Cloud Always Free Ampere A1** VM (2 OCPU / 12 GB RAM / 200 GB Boot Volume, Ubuntu 24.04), exposing the app through **Tailscale Funnel** with HTTPS while Next.js listens only on `127.0.0.1:3000`, one-command installation (`deploy/scripts/install.sh`), systemd services and timers, **Litestream** continuous SQLite replication to **Backblaze B2**, encrypted **restic** backups to **Backblaze B2 + Cloudflare R2** every 5 minutes (7 daily / 4 weekly / 6 monthly), a **weekly automated restore drill** verifying `PRAGMA integrity_check`, DB SHA-256, row counts and sample files, **Healthchecks.io** dead-man's-switch pings, **UptimeRobot** monitoring of `/api/health`, Oracle volume backups, the recovery kit, point-in-time DB recovery, and the full restore/DR procedures. Oracle signup also asks for a payment card for identity verification.
+- **Option D — Your PC + Tailscale Funnel:** free and simple, no hosting signup or card, but only online while your PC is on (DEPLOY.md section 0B).
 
 A fresh production install starts with an **empty database** (zero users, items and groups). Do not run `npm run seed` on the server.
 
@@ -355,7 +360,8 @@ A fresh production install starts with an **empty database** (zero users, items 
 - **First-run install quirks**: see the `better-sqlite3` section above.
 - **Tests use local fixture pages**, not live YouTube/TikTok/Instagram/Facebook/LinkedIn/Reddit/Spotify. Embed URL building is unit-tested for every provider and direct-file playback is covered end to end, but live social frames depend on third-party sites that change and block; live behavior can vary. LinkedIn/Reddit/Spotify parsers and extractors are unit-tested with stubbed fetch responses; live sites can change their markup or rate-limit. Nest's DuckDuckGo web search is also disabled in E2E (`ASSISTANT_WEB_SEARCH=false`); its parser is unit-tested, not live search.
 - **No general job queue**: link analysis happens while the save request is in flight (route max duration is 60 seconds); very slow sites may time out and be saved as "Couldn't read page". There are no background workers any more.
-- **AlwaysData Free is unverified for this app**: its 1 GB disk, 256 MB RAM, ¼ CPU, 30-minute idle sleep and 3-day provider backups are documented by AlwaysData, but the deploy runbook in DEPLOY.md section 0 has not yet been exercised against a live AlwaysData account. If its limits are too tight, use the Oracle runbook or keep the app running on a PC behind Tailscale Funnel.
+- **Railway Free is not yet verified live for this app**: the plan limits come from Railway's docs and staff replies checked December 26, 2026 — $0/month, no credit card, 1 vCPU / 0.5 GB RAM per service, 0.5 GB volume, monthly usage credit (official docs say $5/month; several staff replies say $1/month), sleep after 5–10 minutes without outbound traffic, and a 30-day Trial first. The first Railpack build, real memory use, outbound page fetching (Limited Trial accounts have restricted outbound access), sleep/wake latency, the `railway ssh` backup path and the Trial → Free switch have not been exercised against a live Railway deployment. See DEPLOY.md section 0.6.
+- **AlwaysData Free requires a card at signup**: its registration form requires validating a credit or debit card (no charge) even though its pricing page advertises "no credit card" — checked December 26, 2026. Its documented 1 GB disk, 256 MB RAM, ¼ CPU, 30-minute idle stop and 3-day provider backups (DEPLOY.md section 0A) also have not been exercised against a live AlwaysData account. If you have no card, skip it and use Railway Free or the PC fallback.
 - **Recall is self-graded and session-only**: progress is not saved between visits or synced across devices, and there is no spaced-repetition schedule. Only links that already have a summary appear as cards.
 - **Notifications are transient**: pop-ups auto-dismiss after 4.5 seconds and the last three are kept; they are in-app only (no push or email notifications).
 - **Security scanning**: `npm audit` reported advisories in transitive packages at install time (e.g. HTML parser and Next's bundled PostCSS); review and update dependencies as fixes become available.
@@ -404,12 +410,13 @@ linknest/
 │  │  └─ api.ts, errors.ts, format.ts, share.ts, clipboard.ts, types.ts
 ├─ extension/                         # SaveLink Saver source (manifest, background, popup, options, icons) + generated dist/
 ├─ deploy/                            # Oracle/Tailscale systemd units, env templates, backup/restore scripts, litestream.yml
-│  └─ alwaysdata/                     # AlwaysData Free bundle builder, launcher, DB backup helper
+│  └─ alwaysdata/                     # AlwaysData bundle builder/launcher (card at signup) + shared DB backup helper
 ├─ public/                            # Manifest (share_target /save, shortcuts), service worker, offline page, icons
 ├─ scripts/                           # seed, e2e-server.mjs, extension build + icons, sqlite prebuild
 ├─ tests/unit, tests/integration, tests/e2e
 ├─ data/                              # Local SQLite databases and logs (git-ignored)
-├─ DEPLOY.md                          # $0 deployment runbooks (AlwaysData Free, Oracle Always Free, PC fallback), backups and DR
+├─ DEPLOY.md                          # $0 runbooks: Railway Free, AlwaysData (card required), Oracle Always Free, PC fallback
+├─ .nvmrc                             # Node 22.12.0 pin for Railway Railpack
 ├─ playwright.config.ts, vitest.config.mts, next.config.ts
 └─ .env.example
 ```
@@ -422,7 +429,7 @@ linknest/
 | `npm run build` | Production build. |
 | `npm run start` | Start the production server (default port 3000). |
 | `npm run seed` | Idempotently create demo users, group, and sample links (local development only). |
-| `npm run deploy:alwaysdata:bundle` | Build the standalone Linux bundle for AlwaysData Free into `deploy/alwaysdata/dist/` (about 22 MB). |
+| `npm run deploy:alwaysdata:bundle` | Build the standalone Linux bundle for AlwaysData into `deploy/alwaysdata/dist/` (about 22 MB). AlwaysData signup requires credit/debit card validation; not needed for Railway. |
 | `npm run typecheck` | `tsc --noEmit`. |
 | `npm run lint` | ESLint. |
 | `npm run test` / `npm run test:watch` | Vitest unit + integration tests. |
