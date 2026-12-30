@@ -440,3 +440,12 @@ linknest/
 | `npm run test:extension` | Build the extension, then run `tests/unit/extension.test.ts` with Vitest. |
 | `npm run sqlite:prebuild` | Repair a missing `better-sqlite3` prebuilt binary via curl + tar. |
 | `npm run icons` | Regenerate PWA PNG icons from `public/icon.svg` (needs `sharp`). |
+
+---
+
+## Author
+
+**Satya Prakash**
+
+- GitHub: [@satayaprakash720](https://github.com/satayaprakash720)
+- Telegram: [@Harry_6600](https://t.me/Harry_6600)
