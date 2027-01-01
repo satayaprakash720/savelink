@@ -1,4 +1,10 @@
 import { aiRecap, isAiConfigured, type AiRecapInput, type AiRecapResult } from "@/lib/ai";
+import {
+  isTranslationConfigured,
+  translateText,
+  translateLines,
+  type TranslateFn,
+} from "@/lib/translate";
 import type { RecapLength, RecapResult } from "@/lib/types";
 
 const RECAP_STOP_WORDS = new Set([
@@ -204,6 +210,8 @@ export type RecapInput = {
   kind: string;
   description: string | null;
   transcript: string;
+  /** Stored English translation of the transcript, when available. */
+  transcriptEn?: string | null;
   language: string | null;
   length: RecapLength;
 };
@@ -211,11 +219,15 @@ export type RecapInput = {
 export type RecapOptions = {
   useAi?: boolean;
   ai?: (input: AiRecapInput) => Promise<AiRecapResult>;
+  /** Override the translator. Pass null to turn transcript/caption translation off. */
+  translate?: TranslateFn | null;
+  useTranslation?: boolean;
 };
 
 /**
  * Generates a short or detailed recap from the transcript. Uses AI when
- * configured and falls back to the local extractor on any failure.
+ * configured and falls back to the local extractor on any failure. Non-English
+ * videos get an English recap plus a Burmese version when available.
  */
 export async function generateRecap(
   input: RecapInput,
@@ -227,6 +239,52 @@ export async function generateRecap(
   const target = input.length === "short" ? 3 : 5;
   const useAi = options.useAi ?? isAiConfigured();
   const runAi = options.ai ?? aiRecap;
+  const translateFn: TranslateFn | null =
+    options.useTranslation === false || options.translate === null
+      ? null
+      : options.translate ?? (isTranslationConfigured() ? translateText : null);
+  const nonEnglish = Boolean(input.language && !input.language.startsWith("en"));
+
+  let englishTranscript: string | null = null;
+  if (nonEnglish) {
+    englishTranscript = cleanText(input.transcriptEn ?? "") || null;
+    if (!englishTranscript && translateFn) {
+      try {
+        englishTranscript = await translateFn(transcript.slice(0, 45_000), "en", input.language ?? "auto");
+        if (englishTranscript) englishTranscript = cleanText(englishTranscript) || null;
+      } catch {
+        englishTranscript = null;
+      }
+    }
+  }
+
+  async function burmeseVersion(
+    tldr: string,
+    points: string[],
+  ): Promise<{ tldr: string; points: string[] } | null> {
+    if (!nonEnglish) return null;
+    if (input.language === "my") {
+      const original = localRecap({
+        title: input.title,
+        description: input.description,
+        transcript,
+        length: input.length,
+      });
+      if (original.tldr) return original;
+    }
+    if (!translateFn) return null;
+    const lines = [tldr, ...points].filter(Boolean);
+    if (!lines.length) return null;
+    try {
+      const translated = await translateLines(lines, "my", "en", translateFn);
+      if (translated && translated.length === lines.length && translated[0]) {
+        return { tldr: translated[0], points: translated.slice(1) };
+      }
+    } catch {
+      // Burmese is optional; keep the English recap.
+    }
+    return null;
+  }
 
   if (useAi) {
     try {
@@ -235,7 +293,7 @@ export async function generateRecap(
         creator: input.creator,
         kind: input.kind,
         description: input.description,
-        transcript,
+        transcript: englishTranscript || transcript,
         length: input.length,
       });
       const tldr = cleanText(result.tldr);
@@ -244,7 +302,7 @@ export async function generateRecap(
         .filter(Boolean)
         .slice(0, target);
       if (tldr) {
-        return {
+        const recap: RecapResult = {
           length: input.length,
           source: "ai",
           tldr: clipAtWord(tldr, 600),
@@ -252,6 +310,12 @@ export async function generateRecap(
           words,
           minutes,
         };
+        const burmese = await burmeseVersion(recap.tldr, recap.points);
+        if (burmese) {
+          recap.tldrMy = clipAtWord(burmese.tldr, 600);
+          recap.pointsMy = burmese.points.map((point) => clipAtWord(point, 320));
+        }
+        return recap;
       }
     } catch (error) {
       console.warn("[recap] AI recap failed, using local recap:", (error as Error).message);
@@ -261,10 +325,10 @@ export async function generateRecap(
   const local = localRecap({
     title: input.title,
     description: input.description,
-    transcript,
+    transcript: englishTranscript || transcript,
     length: input.length,
   });
-  return {
+  const recap: RecapResult = {
     length: input.length,
     source: "local",
     tldr: local.tldr,
@@ -272,4 +336,12 @@ export async function generateRecap(
     words,
     minutes,
   };
+  if (englishTranscript || input.language === "my") {
+    const burmese = await burmeseVersion(recap.tldr, recap.points);
+    if (burmese) {
+      recap.tldrMy = clipAtWord(burmese.tldr, 600);
+      recap.pointsMy = burmese.points.map((point) => clipAtWord(point, 320));
+    }
+  }
+  return recap;
 }

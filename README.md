@@ -69,6 +69,7 @@ All are optional for local use. Copy `.env.example` to `.env.local` and edit. On
 | `OPENAI_TRANSCRIBE_MODEL` | `whisper-1` | Speech-to-text model for uploaded audio/video (≤25 MB) on an item page. |
 | `OPENAI_BASE_URL` | OpenAI default | Point at an OpenAI-compatible endpoint if you use one. |
 | `ASSISTANT_WEB_SEARCH` | `true` | When `true`, Nest can add public web picks for discovery requests and optional extra reading for learning check-ins. Set `false` to keep it library-only. |
+| `TRANSLATION_ENABLED` | `true` | Automatically translates non-English saved content (Hindi, Burmese, Japanese and more) into English and Burmese using the free public Google Translate endpoint, with or without an AI key. Set `false` to keep only the original language (translation is also off during tests). |
 | `GOOGLE_SEARCH_API_KEY` | empty | Optional Google Programmable Search (Custom Search JSON API) key. Needs `GOOGLE_SEARCH_CX` too. |
 | `GOOGLE_SEARCH_CX` | empty | Optional Programmable Search Engine ID (`GOOGLE_CSE_ID` is accepted as an alias). When both Google values are set, Nest asks Google first ("Google picks") and falls back to public DuckDuckGo if Google fails or returns nothing. |
 | `COOKIE_SECURE` | auto (from request HTTPS/`x-forwarded-proto`) | Session cookies are marked `Secure` only when the request itself is HTTPS, so production builds work over plain LAN HTTP (`http://192.168.x.x`) on phones. Set `true` to force Secure cookies (recommended on Railway, AlwaysData and Oracle, all HTTPS) or `false` to force them off. |
@@ -116,7 +117,7 @@ All are optional for local use. Copy `.env.example` to `.env.local` and edit. On
   - Friends never see each other's group-only links (group libraries stay private to their own members), and Ask Your Nest still searches only your own accessible library.
   - Remove a friend at any time from **Friends**; access to both libraries is revoked immediately. Pending, declined, and cancelled requests share nothing.
 - **Installable PWA**: install from the browser, with an offline fallback page. Caching is limited to static assets and public pages; authenticated HTML and API responses are never cached.
-- **Languages**: interface, summaries and search work with Myanmar Unicode text; the local summarizer also keeps Myanmar sentences intact.
+- **Languages**: interface, summaries and search work with Myanmar Unicode text; the local summarizer also keeps Myanmar sentences intact. Any non-English saved video or page (for example Hindi) is automatically translated into **English** and **Burmese**: summary, key points, action steps, recap, and transcript each get language tabs, while the original transcript stays available. Keywords and search become English-friendly instead of showing untranslated filler words. If translation is unavailable, SaveLink keeps the original text and says so honestly.
 
 ---
 
@@ -129,7 +130,8 @@ All are optional for local use. Copy `.env.example` to `.env.local` and edit. On
 - Nest answers with local intent detection and retrieval over accessible saved items: library search, picks, saved-link summaries, feature help, and URL saving still work. It does not make open-ended AI conversation without a key.
 - The **Nest learning coach** still builds the full local check-in card (topics, matching items/notes, coverage, strengths, gaps and next steps) with no key and no network; web picks are simply skipped when web search is off.
 - **Ask Your Nest still works without a key.** Questions use keyword retrieval across your accessible saved links (summaries, key points, notes, descriptions and transcript windows), and Nest replies with up to three quoted snippets and their `[S1]`… sources. It does not synthesize prose or match by meaning without a key, and embeddings are not generated.
-- Keywords come from local term frequency with hashtag support (stop words removed).
+- Keywords come from local term frequency with hashtag support (stop words removed, including common Hindi function words).
+- Non-English content (Hindi, Burmese, Japanese, Korean, Chinese, Thai, Arabic, and other detected languages) is translated automatically to English and Burmese for the summary, key points, action steps, recap, and transcript. English keywords are extracted from the English version. Press **Refresh** on an older saved item to add translations to it without re-reading the page when captions are unavailable.
 - Search is keyword-based (`Keyword search` shown in the library).
 - Audio/video upload transcription is disabled; pasting a transcript still works.
 - Discovery requests and learning check-ins can still show web picks from public DuckDuckGo results (or Google when configured) while `ASSISTANT_WEB_SEARCH` is on; this needs outbound internet and is skipped in E2E.

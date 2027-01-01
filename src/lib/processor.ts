@@ -1,4 +1,5 @@
 import { analyzeExtracted, extractLocalKeywords } from "@/lib/analysis";
+import { isTranslationConfigured } from "@/lib/translate";
 import { extractLink } from "@/lib/extract";
 import type { ExtractedLink } from "@/lib/extract/types";
 import { makeFallbackTitle } from "@/lib/extract/types";
@@ -36,10 +37,15 @@ function minimalAnalysis(url: string, message: string): Analysis {
     transcript: null,
     transcriptSource: null,
     transcriptLanguage: null,
+    transcriptEn: null,
+    transcriptMy: null,
     summary: null,
     summaryEn: null,
+    summaryMy: null,
     keyPoints: [],
+    keyPointsMy: [],
     actionSteps: [],
+    actionStepsMy: [],
     keywords: extractLocalKeywords(title, null, null),
     language: null,
     embedding: null,
@@ -51,7 +57,15 @@ function minimalAnalysis(url: string, message: string): Analysis {
 async function analyzeUrl(url: string, canonicalUrl: string, useCache: boolean): Promise<Analysis> {
   if (useCache) {
     const cached = getCachedAnalysis(canonicalUrl);
-    if (cached && (cached.status === "ready" || cached.status === "partial")) {
+    // Old non-English cache entries saved before automatic translation have no
+    // English version, so re-analyze them instead of repeating the old output.
+    const staleTranslation =
+      cached &&
+      isTranslationConfigured() &&
+      Boolean(cached.language && !cached.language.startsWith("en")) &&
+      !cached.summaryEn &&
+      Boolean(cached.transcript);
+    if (cached && (cached.status === "ready" || cached.status === "partial") && !staleTranslation) {
       return cached;
     }
   }
@@ -149,6 +163,45 @@ export async function reprocessItem(
   } catch (error) {
     console.error("[processor] Reprocess failed:", error);
     throw new AppError("We couldn't analyze this link right now. Please try again in a moment.", 502);
+  }
+
+  // A temporary extraction failure (for example YouTube not returning captions
+  // right now) must not wipe a saved summary and transcript. Re-analyze the
+  // saved transcript instead, so Refresh can still add new translations.
+  if (
+    (existing.transcript && !analysis.transcript) ||
+    (existing.summary && !analysis.summary)
+  ) {
+    if (!existing.transcript) {
+      throw new AppError(
+        "We couldn't reload the full text right now, so your saved summary is unchanged. Please try again later.",
+        502,
+      );
+    }
+    try {
+      const storedExtracted: ExtractedLink = {
+        url: existing.url,
+        canonicalUrl: existing.canonicalUrl,
+        platform: existing.platform,
+        kind: existing.kind,
+        title: existing.title,
+        creator: existing.creator,
+        description: existing.description,
+        thumbnailUrl: existing.thumbnailUrl,
+        transcript: existing.transcript,
+        transcriptSource: existing.transcriptSource as ExtractedLink["transcriptSource"],
+        transcriptLanguage: existing.transcriptLanguage,
+        languageHint: existing.language,
+        warnings: [],
+      };
+      analysis = await analyzeExtracted(storedExtracted);
+    } catch (error) {
+      console.error("[processor] Re-analysis from saved transcript failed:", error);
+      throw new AppError(
+        "We couldn't refresh this link right now, so your saved summary is unchanged. Please try again later.",
+        502,
+      );
+    }
   }
 
   return replaceItemAnalysis(itemId, userId, analysis, {

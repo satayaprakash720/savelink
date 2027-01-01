@@ -324,6 +324,23 @@ describe("editing and refreshing links", () => {
     expectAppErrorSync(() => updateItemForUser(article.id, friend.id, { title: "Hijack" }), 404);
     await expectAppErrorAsync(reprocessItem(friend.id, article.id), 404);
   });
+
+  it("keeps the saved summary by reusing the transcript when a refresh cannot read the page", async () => {
+    const saved = await saveLink({ userId: owner.id, rawUrl: `${baseUrl}/article?edition=refresh-guard` });
+    expect(saved.item.status).toBe("ready");
+    expect(saved.item.summary).toContain("Deep work");
+
+    // Simulate the page becoming temporarily unreadable.
+    getDb()
+      .prepare("UPDATE items SET url = ?, canonical_url = ? WHERE id = ?")
+      .run(`${baseUrl}/broken`, `${baseUrl}/broken`, saved.item.id);
+
+    const refreshed = await reprocessItem(owner.id, saved.item.id, { useCache: false });
+    expect(refreshed.status).toBe("ready");
+    expect(refreshed.summary).toContain("Deep work");
+    expect(refreshed.transcript).toBeTruthy();
+    expect(refreshed.title).toBe(saved.item.title);
+  });
 });
 
 describe("group libraries and access control", () => {

@@ -310,6 +310,42 @@
   border: 1px solid var(--line);
 }
 
+.lang-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 12px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #eef1e8;
+}
+
+.lang-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: 999px;
+  padding: 5px 12px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  cursor: pointer;
+}
+
+.lang-tab:hover {
+  color: var(--forest-deep);
+}
+
+.lang-tab.is-active {
+  background: #fff;
+  color: var(--forest-deep);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
 .translation-label {
   display: inline-flex;
   align-items: center;
@@ -663,8 +699,15 @@
 
 .transcript-toolbar {
   display: flex;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   padding: 10px 0 8px;
+}
+
+.transcript-toolbar .lang-tabs {
+  margin: 0;
 }
 
 .text-button {

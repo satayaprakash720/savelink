@@ -223,7 +223,11 @@ function buildLinkCandidates(item: Item, tokens: string[], startOrder: number): 
 
   addPiece(item.summary, 1);
   if (item.summaryEn && item.summaryEn !== item.summary) addPiece(item.summaryEn, 0.95);
+  if (item.summaryMy && item.summaryMy !== item.summary && item.summaryMy !== item.summaryEn) {
+    addPiece(item.summaryMy, 0.95);
+  }
   for (const point of item.keyPoints) addPiece(point, 1);
+  for (const point of item.keyPointsMy ?? []) addPiece(point, 0.95);
   addPiece(item.note, 0.9);
   addPiece(item.description, 0.85);
   for (const passage of transcriptPassages(item, tokens)) addPiece(passage, 0.9);

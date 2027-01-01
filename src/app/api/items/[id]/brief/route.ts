@@ -42,6 +42,7 @@ export async function POST(request: Request, context: RouteContext) {
       kind: item.kind,
       description: item.description,
       transcript,
+      transcriptEn: item.transcriptEn ?? null,
       language: item.language,
       length,
     });

@@ -7,6 +7,13 @@ import {
 } from "@/lib/ai";
 import type { ExtractedLink } from "@/lib/extract/types";
 import { normalizeKeywords } from "@/lib/items";
+import {
+  isTranslationConfigured,
+  translateLines,
+  translateText,
+  type TranslateFn,
+  type TranslateTarget,
+} from "@/lib/translate";
 import type { Analysis } from "@/lib/types";
 
 const MIN_MATERIAL_CHARS = 40;
@@ -30,6 +37,20 @@ const STOP_WORDS = new Set([
   "lets", "tell", "told", "said", "says", "say", "come", "came", "go", "went", "take", "took",
   "give", "gave", "good", "bad", "sure", "yes", "yeah", "hey", "hello", "everyone", "people",
   "person", "anyone", "someone", "something", "anything", "everything", "nothing",
+  // Common Hindi function words, so untranslated Hindi transcripts do not fill
+  // the keyword list with words like "hai" and "aur".
+  "है", "हैं", "और", "कि", "में", "को", "नहीं", "एक", "यह", "वह", "से", "का", "की", "के",
+  "भी", "तो", "ना", "पर", "कर", "करने", "करना", "हो", "हूं", "हूँ", "था", "थी", "थे", "जो",
+  "ये", "इस", "उस", "अपने", "हम", "आप", "मैं", "क्या", "कैसे", "लिए", "साथ", "अब", "तक",
+  "कुछ", "बहुत", "ज्यादा", "सिर्फ", "रहा", "रही", "रहे", "गया", "गई", "गए", "दिया", "लिया",
+  "किया", "होगा", "होगी", "होंगे", "हमने", "आपने", "उनके", "इसके", "जाता", "जाती", "जाते",
+  "वो", "बात", "तरह", "फिर", "ही", "जरूर", "शायद", "मतलब", "यानी", "जैसे", "वाले", "वाला",
+  "वाली", "कोई", "कभी", "कहा", "कहते", "कहता", "थोड़ा", "सकते", "सकता", "सकती", "पड़े",
+  "पड़ता", "पड़ती", "रहते", "रहता", "रहती", "हुआ", "हुई", "हुए", "क्योंकि", "लेकिन", "मगर",
+  "अगर", "तब", "जब", "कहां", "कहाँ", "कौन", "सब", "सभी", "हर", "खुद", "खुदको", "अपनी",
+  "अपना", "मेरे", "मेरा", "मेरी", "तेरे", "तेरा", "उसके", "उसकी", "उसका", "इन", "उन", "जिन",
+  "जिस", "जिसे", "जिन्हें", "इसे", "उसे", "मुझे", "तुम", "तुम्हें", "हमें", "आपको", "उन्होंने",
+  "मैंने", "भई", "यार", "दोस्तों",
 ]);
 
 const MYANMAR_PATTERN = /[\u1000-\u109F\uAA60-\uAA7F\uA9E0-\uA9FF]/;
@@ -86,6 +107,7 @@ export function extractLocalKeywords(
   description: string | null,
   sourceText: string | null,
   limit = 8,
+  options: { latinOnly?: boolean } = {},
 ): string[] {
   const counts = new Map<string, number>();
   const addWords = (value: string | null | undefined, weight: number) => {
@@ -95,7 +117,9 @@ export function extractLocalKeywords(
       const token = raw.replace(/^[_]+|[_]+$/g, "");
       if (!token) continue;
       const latin = /^[a-z0-9]+$/.test(token);
-      if (latin && (token.length < 3 || STOP_WORDS.has(token) || /^\d+$/.test(token))) continue;
+      if (STOP_WORDS.has(token)) continue;
+      if (options.latinOnly && !latin) continue;
+      if (latin && (token.length < 3 || /^\d+$/.test(token))) continue;
       if (!latin && token.length < 2) continue;
       if (/^\d+$/.test(token)) continue;
       const increment = weight * (token.length >= 5 ? 1.15 : 1);
@@ -111,6 +135,7 @@ export function extractLocalKeywords(
   for (const text of [title, description, sourceText?.slice(0, 12_000)]) {
     if (!text) continue;
     for (const match of text.matchAll(/#([\p{L}\p{N}_]{2,40})/gu)) {
+      if (options.latinOnly && !/^[A-Za-z0-9_]+$/.test(match[1])) continue;
       if (!hashtags.some((tag) => tag.toLowerCase() === match[1].toLowerCase())) {
         hashtags.push(match[1]);
       }
@@ -160,7 +185,8 @@ function contentTokens(value: string | null | undefined): string[] {
     const token = raw.replace(/^_+|_+$/g, "");
     if (!token) continue;
     const latin = /^[a-z0-9]+$/.test(token);
-    if (latin && (token.length < 3 || STOP_WORDS.has(token) || /^\d+$/.test(token))) continue;
+    if (STOP_WORDS.has(token)) continue;
+    if (latin && (token.length < 3 || /^\d+$/.test(token))) continue;
     if (!latin && token.length < 2) continue;
     if (/^\d+$/.test(token)) continue;
     out.push(token);
@@ -280,7 +306,40 @@ export type AnalyzeOptions = {
   summarize?: (input: AiSummaryInput) => Promise<AiSummary>;
   embed?: (input: string) => Promise<number[]>;
   useAi?: boolean;
+  /** Override the translator. Pass null to turn translation off. */
+  translate?: TranslateFn | null;
+  /** Set false to skip automatic English and Burmese versions. */
+  useTranslation?: boolean;
 };
+
+const MAX_TRANSLATED_CHARS = 45_000;
+
+function capForTranslation(text: string): { text: string; truncated: boolean } {
+  const cleaned = text.trim();
+  if (cleaned.length <= MAX_TRANSLATED_CHARS) return { text: cleaned, truncated: false };
+  return { text: cleaned.slice(0, MAX_TRANSLATED_CHARS), truncated: true };
+}
+
+async function safeTranslate(
+  translate: TranslateFn,
+  text: string,
+  target: TranslateTarget,
+  source: string,
+): Promise<string | null> {
+  try {
+    const result = await translate(text, target, source);
+    return result?.trim() ? result.trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+const TRANSLATION_TRUNCATED_NOTE =
+  "\n\n[Automatic translation covers the first part of the text. The complete original is still available.]";
+
+function withTruncationNote(text: string, truncated: boolean): string {
+  return truncated ? `${text}${TRANSLATION_TRUNCATED_NOTE}` : text;
+}
 
 function needsMoreTextMessage(extracted: ExtractedLink): string {
   if (extracted.kind === "video") {
@@ -313,6 +372,10 @@ export async function analyzeExtracted(
   const useAi = options.useAi ?? isAiConfigured();
   const summarize = options.summarize ?? aiSummarize;
   const embed = options.embed ?? aiEmbed;
+  const translateFn: TranslateFn | null =
+    options.useTranslation === false || options.translate === null
+      ? null
+      : options.translate ?? (isTranslationConfigured() ? translateText : null);
 
   const materialChars = (sourceText?.length ?? 0) + (description?.length ?? 0);
   const hasFullSource = Boolean(sourceText && sourceText.length >= FULL_SOURCE_MIN_CHARS);
@@ -374,10 +437,27 @@ export async function analyzeExtracted(
     }
   }
 
+  // Spoken transcripts (captions, pasted or transcribed audio) open with
+  // greetings and small talk, so pick the keyword-rich sentences instead.
+  const isSpokenTranscript = Boolean(
+    sourceText &&
+      (extracted.kind === "video" ||
+        extracted.transcriptSource === "captions" ||
+        extracted.transcriptSource === "manual" ||
+        extracted.transcriptSource === "audio"),
+  );
+
   let summary: string | null = aiSummary?.summary ?? null;
   let summaryEn: string | null = aiSummary?.summaryEn ?? null;
+  let summaryMy: string | null = null;
   let keyPoints: string[] = aiSummary?.keyPoints ?? [];
+  let keyPointsMy: string[] = [];
   let actionSteps: string[] = aiSummary?.actionSteps ?? [];
+  let actionStepsMy: string[] = [];
+  let transcriptEn: string | null = null;
+  let transcriptMy: string | null = null;
+  let englishTranslation = false;
+  let myanmarTranslation = false;
   let language: string | null = aiSummary?.language ?? null;
   let keywords: string[] = [];
 
@@ -388,15 +468,6 @@ export async function analyzeExtracted(
     const textForFallback = hasFullSource || sourceText
       ? [sourceText, description].filter(Boolean).join("\n")
       : description ?? "";
-    // Spoken transcripts (captions, pasted or transcribed audio) open with
-    // greetings and small talk, so pick the keyword-rich sentences instead.
-    const isSpokenTranscript = Boolean(
-      sourceText &&
-        (extracted.kind === "video" ||
-          extracted.transcriptSource === "captions" ||
-          extracted.transcriptSource === "manual" ||
-          extracted.transcriptSource === "audio"),
-    );
     const local = localSummarize(
       isSpokenTranscript ? sourceText ?? "" : textForFallback,
       isSpokenTranscript ? { title, salient: true } : undefined,
@@ -411,8 +482,125 @@ export async function analyzeExtracted(
     }
   }
 
+  // Non-English content automatically gets English and Burmese versions of
+  // the summary, key points, action steps, and transcript. The original text
+  // stays saved as the fallback when translation is unavailable.
+  const originalSummary = summary;
+  const originalKeyPoints = keyPoints;
+  const originalActionSteps = actionSteps;
+  const sourceLanguage = language ?? base.language ?? "en";
+
+  if (translateFn && summary && sourceLanguage !== "en") {
+    let englishMaterial = "";
+
+    if (sourceText) {
+      const limited = capForTranslation(sourceText);
+      const [enText, myText] = await Promise.all([
+        safeTranslate(translateFn, limited.text, "en", sourceLanguage),
+        sourceLanguage === "my"
+          ? Promise.resolve(null)
+          : safeTranslate(translateFn, limited.text, "my", sourceLanguage),
+      ]);
+      if (enText) {
+        transcriptEn = withTruncationNote(enText, limited.truncated);
+        englishMaterial = enText;
+      }
+      if (sourceLanguage === "my") {
+        transcriptMy = sourceText;
+      } else if (myText) {
+        transcriptMy = withTruncationNote(myText, limited.truncated);
+      }
+    } else if (description) {
+      const limited = capForTranslation(description);
+      const enText = await safeTranslate(translateFn, limited.text, "en", sourceLanguage);
+      if (enText) englishMaterial = enText;
+    }
+
+    // English version of the summary and lists.
+    let englishSummary: string | null = null;
+    let englishKeyPoints: string[] = [];
+    let englishActionSteps: string[] = [];
+    if (aiSummary) {
+      englishSummary = summaryEn;
+      if (!englishSummary) {
+        englishSummary = await safeTranslate(translateFn, summary, "en", sourceLanguage);
+      }
+      try {
+        const translatedPoints = originalKeyPoints.length
+          ? await translateLines(originalKeyPoints, "en", "auto", translateFn)
+          : [];
+        const translatedSteps = originalActionSteps.length
+          ? await translateLines(originalActionSteps, "en", "auto", translateFn)
+          : [];
+        englishKeyPoints = translatedPoints?.length ? translatedPoints : originalKeyPoints;
+        englishActionSteps = translatedSteps?.length ? translatedSteps : originalActionSteps;
+      } catch {
+        englishKeyPoints = originalKeyPoints;
+        englishActionSteps = originalActionSteps;
+      }
+    } else if (englishMaterial) {
+      const englishLocal = localSummarize(
+        englishMaterial,
+        isSpokenTranscript ? { title, salient: true } : undefined,
+      );
+      englishSummary = englishLocal.summary || null;
+      englishKeyPoints = englishLocal.keyPoints;
+      englishActionSteps = englishLocal.actionSteps;
+    }
+
+    if (englishSummary) {
+      summaryEn = englishSummary;
+      keyPoints = englishKeyPoints;
+      actionSteps = englishActionSteps;
+      englishTranslation = true;
+
+      if (englishMaterial) {
+        const englishKeywords = extractLocalKeywords(title, description, englishMaterial, 8, {
+          latinOnly: true,
+        });
+        if (aiSummary) {
+          const modelKeywords = aiSummary.keywords.filter((keyword) =>
+            /^[\x20-\x7E]+$/.test(keyword),
+          );
+          keywords = normalizeKeywords([...modelKeywords, ...englishKeywords]).slice(0, 12);
+        } else if (englishKeywords.length) {
+          keywords = normalizeKeywords(englishKeywords).slice(0, 8);
+        }
+      }
+
+      const lines = [summaryEn, ...keyPoints, ...actionSteps].filter(Boolean);
+      if (sourceLanguage === "my") {
+        summaryMy = originalSummary;
+        keyPointsMy = originalKeyPoints;
+        actionStepsMy = originalActionSteps;
+        myanmarTranslation = Boolean(summaryMy);
+      } else {
+        try {
+          const myLines = await translateLines(lines, "my", "en", translateFn);
+          if (myLines && myLines.length === lines.length) {
+            summaryMy = myLines[0]?.trim() || null;
+            keyPointsMy = myLines.slice(1, 1 + keyPoints.length);
+            actionStepsMy = myLines.slice(1 + keyPoints.length);
+            myanmarTranslation = Boolean(summaryMy);
+          }
+        } catch {
+          // Keep the English version when the Burmese translation fails.
+        }
+      }
+    }
+  }
+
   if (!summary) {
-    return { ...base, keywords, language: language ?? base.language };
+    return {
+      ...base,
+      keywords,
+      language: language ?? base.language,
+      summaryMy,
+      keyPointsMy,
+      actionStepsMy,
+      transcriptEn,
+      transcriptMy,
+    };
   }
 
   const statusMessageParts: string[] = [];
@@ -428,6 +616,12 @@ export async function analyzeExtracted(
   }
   if (aiAttempted && aiFailed) {
     statusMessageParts.push("The AI summarizer was unavailable, so this is a simple extract from the text.");
+  }
+  if (englishTranslation || myanmarTranslation) {
+    const parts: string[] = [];
+    if (englishTranslation) parts.push("English");
+    if (myanmarTranslation) parts.push("Burmese");
+    statusMessageParts.push(`Translated automatically to ${parts.join(" and ")}.`);
   }
 
   let embedding: number[] | null = null;
@@ -447,10 +641,15 @@ export async function analyzeExtracted(
     ...base,
     summary,
     summaryEn,
+    summaryMy,
     keyPoints,
+    keyPointsMy,
     actionSteps,
+    actionStepsMy,
     keywords,
     language: language ?? base.language,
+    transcriptEn,
+    transcriptMy,
     embedding,
     status,
     statusMessage: statusMessageParts.length ? statusMessageParts.join(" ") : null,

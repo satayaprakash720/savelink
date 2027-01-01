@@ -7,6 +7,33 @@ import {
   splitSentences,
 } from "@/lib/analysis";
 import type { ExtractedLink } from "@/lib/extract/types";
+import type { TranslateFn } from "@/lib/translate";
+
+const HINDI_TRANSCRIPT = [
+  "आज हम किताब पढ़ने की आदत के बारे में बात करेंगे।",
+  "रोज़ सुबह बीस मिनट किताब पढ़ें और नोट्स लिखें।",
+  "किताब पढ़ने से ज्ञान और एकाग्रता बढ़ती है।",
+  "किताब पढ़ने की आदत हर दिन मदद करती है।",
+].join(" ");
+
+const ENGLISH_TRANSLATION = [
+  "Today we will talk about the habit of reading books.",
+  "Read a book for twenty minutes every morning and write notes.",
+  "Reading books builds knowledge and concentration.",
+  "The habit of reading books helps every day.",
+].join(" ");
+
+function fakeTranslator(): TranslateFn {
+  return async (text, target) => {
+    if (target === "en") {
+      return text.includes("किताब") ? ENGLISH_TRANSLATION : text;
+    }
+    return text
+      .split("\n")
+      .map((line) => `မြန်မာ ${line}`)
+      .join("\n");
+  };
+}
 
 function extracted(overrides: Partial<ExtractedLink>): ExtractedLink {
   return {
@@ -213,5 +240,106 @@ describe("analyzeExtracted", () => {
     expect(analysis.summary).toContain("Deep work");
     expect(analysis.embedding).toBeNull();
     expect(analysis.statusMessage).toMatch(/AI summarizer was unavailable/i);
+  });
+
+  it("translates a Hindi video to English and Burmese without AI", async () => {
+    const calls: Array<{ target: string; source?: string }> = [];
+    const base = fakeTranslator();
+    const translate: TranslateFn = async (text, target, source) => {
+      calls.push({ target, source });
+      return base(text, target, source);
+    };
+    const analysis = await analyzeExtracted(
+      extracted({
+        platform: "youtube",
+        kind: "video",
+        title: "Do this in January, or Waste Entire 2027",
+        transcript: HINDI_TRANSCRIPT,
+        transcriptSource: "captions",
+      }),
+      { useAi: false, translate },
+    );
+    expect(analysis.language).toBe("hi");
+    expect(analysis.status).toBe("ready");
+    // Original stays saved as a fallback.
+    expect(analysis.summary).toContain("किताब");
+    expect(analysis.summaryEn).toContain("reading books");
+    expect(analysis.summaryMy).toContain("မြန်မာ");
+    expect(analysis.keyPoints.length).toBeGreaterThan(0);
+    expect(analysis.keyPoints.join(" ")).not.toMatch(/[\u0900-\u097F]/);
+    expect(analysis.keyPointsMy).toHaveLength(analysis.keyPoints.length);
+    expect(analysis.actionStepsMy).toHaveLength(analysis.actionSteps.length);
+    expect(analysis.transcriptEn).toContain("Reading books builds knowledge");
+    expect(analysis.transcriptMy).toContain("မြန်မာ");
+    expect(analysis.transcript).toBe(HINDI_TRANSCRIPT);
+    expect(analysis.keywords.length).toBeGreaterThan(0);
+    expect(analysis.keywords.every((keyword) => /^[a-z0-9]+$/.test(keyword))).toBe(true);
+    expect(analysis.statusMessage).toMatch(/Translated automatically to English and Burmese\./);
+    expect(calls.some((call) => call.target === "en" && call.source === "hi")).toBe(true);
+    expect(calls.some((call) => call.target === "my" && call.source === "hi")).toBe(true);
+  });
+
+  it("keeps the original language with no false translation note when translation fails", async () => {
+    const analysis = await analyzeExtracted(
+      extracted({
+        platform: "youtube",
+        kind: "video",
+        title: "Do this in January, or Waste Entire 2027",
+        transcript: HINDI_TRANSCRIPT,
+        transcriptSource: "captions",
+      }),
+      { useAi: false, translate: async () => null },
+    );
+    expect(analysis.summary).toContain("किताब");
+    expect(analysis.summaryEn).toBeNull();
+    expect(analysis.summaryMy).toBeNull();
+    expect(analysis.transcriptEn).toBeNull();
+    expect(analysis.transcriptMy).toBeNull();
+    expect(analysis.statusMessage ?? "").not.toMatch(/Translated automatically/);
+  });
+
+  it("adds English and Burmese versions to a non-English AI summary", async () => {
+    const translate: TranslateFn = async (text, target) => {
+      if (target === "en") {
+        if (text.includes("हिंदी बिंदु")) return "English point";
+        if (text.includes("किताब पढ़ने की आदत")) return ENGLISH_TRANSLATION;
+        return text;
+      }
+      return text
+        .split("\n")
+        .map((line) => `မြန်မာ ${line}`)
+        .join("\n");
+    };
+    const analysis = await analyzeExtracted(
+      extracted({
+        platform: "youtube",
+        kind: "video",
+        title: "January plan",
+        transcript: HINDI_TRANSCRIPT,
+        transcriptSource: "captions",
+      }),
+      {
+        useAi: true,
+        translate,
+        summarize: async () => ({
+          summary: "जनवरी में किताब पढ़ने की योजना बनाएं।",
+          summaryEn: "Make a book reading plan in January.",
+          keyPoints: ["हिंदी बिंदु एक"],
+          actionSteps: [],
+          keywords: ["reading"],
+          language: "hi",
+        }),
+        embed: async () => [0.5, 0.5],
+      },
+    );
+    expect(analysis.summary).toBe("जनवरी में किताब पढ़ने की योजना बनाएं।");
+    expect(analysis.summaryEn).toBe("Make a book reading plan in January.");
+    expect(analysis.summaryMy).toContain("မြန်မာ");
+    expect(analysis.keyPoints).toEqual(["English point"]);
+    expect(analysis.keyPointsMy).toEqual(["မြန်မာ English point"]);
+    expect(analysis.transcriptEn).toContain("reading books");
+    expect(analysis.transcriptMy).toContain("မြန်မာ");
+    expect(analysis.keywords).toContain("reading");
+    expect(analysis.keywords.join(" ")).not.toMatch(/[\u0900-\u097F]/);
   });
 });

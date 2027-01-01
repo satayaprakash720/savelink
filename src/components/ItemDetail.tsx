@@ -139,6 +139,11 @@ export function ItemDetail({
   const [recap, setRecap] = useState<RecapResult | null>(null);
   const [recapLoading, setRecapLoading] = useState<RecapLength | null>(null);
   const [recapError, setRecapError] = useState<string | null>(null);
+  const [summaryLang, setSummaryLang] = useState<"en" | "my">("en");
+  const [recapLang, setRecapLang] = useState<"en" | "my">("en");
+  const [transcriptLang, setTranscriptLang] = useState<"original" | "en" | "my">(
+    initialItem.transcriptEn ? "en" : "original",
+  );
 
   const noteDirty = noteDraft.trim() !== (item.note ?? "");
   const embed = getVideoEmbed(item.url, item.platform, item.kind);
@@ -230,6 +235,9 @@ export function ItemDetail({
       setItem(data.item);
       setRecap(null);
       setRecapError(null);
+      setSummaryLang(data.item.summaryMy && !data.item.summaryEn ? "my" : "en");
+      setRecapLang("en");
+      setTranscriptLang(data.item.transcriptEn ? "en" : "original");
       if (!data.item.summary && data.item.status !== "partial") {
         setHelpOpen(true);
       }
@@ -289,6 +297,9 @@ export function ItemDetail({
       setHelpOpen(false);
       setRecap(null);
       setRecapError(null);
+      setRecapLang("en");
+      setSummaryLang(data.item.summaryMy && !data.item.summaryEn ? "my" : "en");
+      setTranscriptLang(data.item.transcriptEn ? "en" : "original");
       toast(
         data.item.status === "ready"
           ? "Transcript added — your complete summary is ready."
@@ -333,7 +344,10 @@ export function ItemDetail({
       setHelpOpen(false);
       setRecap(null);
       setRecapError(null);
-      toast("Audio transcribed — your summary is ready.");
+      setRecapLang("en");
+      setSummaryLang(data.item.summaryMy && !data.item.summaryEn ? "my" : "en");
+      setTranscriptLang(data.item.transcriptEn ? "en" : "original");
+      toast("Audio transcribed - your summary is ready.");
       router.refresh();
     } catch (error) {
       setTranscriptError(error instanceof Error ? error.message : "We couldn't transcribe that file.");
@@ -342,11 +356,11 @@ export function ItemDetail({
     }
   }
 
-  async function handleCopyTranscript() {
-    if (!item.transcript) return;
-    const copied = await copyText(item.transcript);
+  async function handleCopyTranscript(text: string) {
+    if (!text) return;
+    const copied = await copyText(text);
     toast(
-      copied ? "Transcript copied." : "Couldn't copy automatically — select the text and copy it.",
+      copied ? "Transcript copied." : "Couldn't copy automatically - select the text and copy it.",
       copied ? "success" : "error",
     );
   }
@@ -369,6 +383,7 @@ export function ItemDetail({
         throw new Error(data.error || "We couldn't recap this video.");
       }
       setRecap(data.recap);
+      setRecapLang("en");
     } catch (error) {
       setRecapError(error instanceof Error ? error.message : "We couldn't recap this video.");
     } finally {
@@ -384,7 +399,42 @@ export function ItemDetail({
       ? "Just me"
       : "Shared by friend";
   const language = languageName(item.language);
-  const showEnglish = Boolean(item.summaryEn);
+  const summaryTabs: Array<{ id: "en" | "my"; label: string }> = [];
+  if (item.summaryEn) summaryTabs.push({ id: "en", label: "English" });
+  if (item.summaryMy) summaryTabs.push({ id: "my", label: "မြန်မာ" });
+  const hasTranslatedSummary = summaryTabs.length > 0;
+  const activeSummaryLang: "en" | "my" =
+    summaryLang === "my" && item.summaryMy ? "my" : item.summaryEn ? "en" : item.summaryMy ? "my" : "en";
+  const activeSummary = hasTranslatedSummary
+    ? activeSummaryLang === "my"
+      ? item.summaryMy ?? item.summaryEn ?? item.summary
+      : item.summaryEn ?? item.summaryMy ?? item.summary
+    : item.summary;
+  const activeKeyPoints =
+    hasTranslatedSummary && activeSummaryLang === "my" && (item.keyPointsMy?.length ?? 0) > 0
+      ? item.keyPointsMy ?? []
+      : item.keyPoints;
+  const activeActionSteps =
+    hasTranslatedSummary && activeSummaryLang === "my" && (item.actionStepsMy?.length ?? 0) > 0
+      ? item.actionStepsMy ?? []
+      : item.actionSteps;
+
+  const transcriptTabs: Array<{ id: "original" | "en" | "my"; label: string; text: string }> = [];
+  if (item.transcript) {
+    transcriptTabs.push({ id: "original", label: language || "Original", text: item.transcript });
+  }
+  if (item.transcriptEn) transcriptTabs.push({ id: "en", label: "English", text: item.transcriptEn });
+  if (item.transcriptMy) transcriptTabs.push({ id: "my", label: "မြန်မာ", text: item.transcriptMy });
+  const activeTranscriptTab =
+    transcriptTabs.find((tab) => tab.id === transcriptLang) ??
+    transcriptTabs.find((tab) => tab.id === "en") ??
+    transcriptTabs[0];
+  const activeTranscript = activeTranscriptTab?.text ?? "";
+  const recapHasMyanmar = Boolean(recap?.tldrMy);
+  const activeRecapMy = recapHasMyanmar && recapLang === "my";
+  const activeRecapTldr = activeRecapMy ? recap?.tldrMy ?? recap?.tldr ?? "" : recap?.tldr ?? "";
+  const activeRecapPoints =
+    activeRecapMy && (recap?.pointsMy?.length ?? 0) > 0 ? recap?.pointsMy ?? [] : recap?.points ?? [];
 
   return (
     <div className="page-stack detail-page">
@@ -671,33 +721,37 @@ export function ItemDetail({
                 </span>
               </div>
 
-              <p className="summary-text" data-testid="summary-text">
-                {item.summary}
-              </p>
-
-              {showEnglish && language && language !== "English" && (
-                <div className="translation-box">
-                  <span className="translation-label">
-                    <Languages size={15} aria-hidden="true" />
-                    {language} · English version
-                  </span>
-                  <p data-testid="summary-en">{item.summaryEn}</p>
+              {hasTranslatedSummary && summaryTabs.length > 1 && (
+                <div className="lang-tabs" role="tablist" aria-label="Summary language">
+                  {summaryTabs.map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeSummaryLang === tab.id}
+                      className={`lang-tab${activeSummaryLang === tab.id ? " is-active" : ""}`}
+                      onClick={() => setSummaryLang(tab.id)}
+                      data-testid={`summary-tab-${tab.id}`}
+                    >
+                      <Languages size={13} aria-hidden="true" />
+                      {tab.label}
+                    </button>
+                  ))}
                 </div>
               )}
-              {showEnglish && (!language || language === "English") && (
-                <p className="summary-text" data-testid="summary-en">
-                  {item.summaryEn}
-                </p>
-              )}
 
-              {item.keyPoints.length > 0 && (
+              <p className="summary-text" data-testid="summary-text">
+                {activeSummary}
+              </p>
+
+              {activeKeyPoints.length > 0 && (
                 <div className="summary-block">
                   <h3>
                     <ListChecks size={18} aria-hidden="true" />
                     Key points
                   </h3>
                   <ol className="key-points" data-testid="key-points">
-                    {item.keyPoints.map((point, index) => (
+                    {activeKeyPoints.map((point, index) => (
                       <li key={`${index}-${point.slice(0, 20)}`}>
                         <span className="point-number">{String(index + 1).padStart(2, "0")}</span>
                         <p>{point}</p>
@@ -707,14 +761,14 @@ export function ItemDetail({
                 </div>
               )}
 
-              {item.actionSteps.length > 0 && (
+              {activeActionSteps.length > 0 && (
                 <div className="summary-block">
                   <h3>
                     <Lightbulb size={18} aria-hidden="true" />
                     Try this
                   </h3>
                   <ul className="action-steps" data-testid="action-steps">
-                    {item.actionSteps.map((step, index) => (
+                    {activeActionSteps.map((step, index) => (
                       <li key={`${index}-${step.slice(0, 20)}`}>
                         <span className="step-check" aria-hidden="true">
                           <Check size={13} />
@@ -801,12 +855,36 @@ export function ItemDetail({
                   data-recap-length={recap.length}
                   data-recap-source={recap.source}
                 >
+                  {recapHasMyanmar && (
+                    <div className="lang-tabs" role="tablist" aria-label="Recap language">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={!activeRecapMy}
+                        className={`lang-tab${!activeRecapMy ? " is-active" : ""}`}
+                        onClick={() => setRecapLang("en")}
+                        data-testid="recap-tab-en"
+                      >
+                        English
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={activeRecapMy}
+                        className={`lang-tab${activeRecapMy ? " is-active" : ""}`}
+                        onClick={() => setRecapLang("my")}
+                        data-testid="recap-tab-my"
+                      >
+                        မြန်မာ
+                      </button>
+                    </div>
+                  )}
                   <p className="recap-tldr" data-testid="recap-tldr">
-                    {recap.tldr}
+                    {activeRecapTldr}
                   </p>
-                  {recap.points.length > 0 && (
+                  {activeRecapPoints.length > 0 && (
                     <ol className="recap-points" data-testid="recap-points">
-                      {recap.points.map((point, index) => (
+                      {activeRecapPoints.map((point, index) => (
                         <li key={`${index}-${point.slice(0, 24)}`}>
                           <span className="recap-point-number">
                             {String(index + 1).padStart(2, "0")}
@@ -979,20 +1057,41 @@ export function ItemDetail({
                   {transcriptTitle}
                   <small>
                     {transcriptSourceLabel(item.transcriptSource)} ·{" "}
-                    {item.transcript.length.toLocaleString("en-US")} characters
+                    {activeTranscript.length.toLocaleString("en-US")} characters
                   </small>
                 </span>
                 <ChevronDown size={18} className="transcript-chevron" aria-hidden="true" />
               </summary>
               <div className="transcript-body">
                 <div className="transcript-toolbar">
-                  <button type="button" className="text-button" onClick={handleCopyTranscript}>
+                  {transcriptTabs.length > 1 && (
+                    <div className="lang-tabs" role="tablist" aria-label="Transcript language">
+                      {transcriptTabs.map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={activeTranscriptTab?.id === tab.id}
+                          className={`lang-tab${activeTranscriptTab?.id === tab.id ? " is-active" : ""}`}
+                          onClick={() => setTranscriptLang(tab.id)}
+                          data-testid={`transcript-tab-${tab.id}`}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => handleCopyTranscript(activeTranscript)}
+                  >
                     <Copy size={14} aria-hidden="true" />
                     Copy text
                   </button>
                 </div>
                 <div className="transcript-text" data-testid="transcript-text" tabIndex={0}>
-                  {item.transcript}
+                  {activeTranscript}
                 </div>
               </div>
             </details>

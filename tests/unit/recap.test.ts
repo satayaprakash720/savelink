@@ -142,6 +142,48 @@ describe("generateRecap", () => {
     });
   });
 
+  it("gives a Hindi transcript an English recap plus a Burmese version", async () => {
+    const result = await generateRecap(
+      recapInput({
+        title: "January plan",
+        transcript: "आज हम किताब पढ़ने की आदत के बारे में बात करेंगे। रोज़ सुबह किताब पढ़ें।",
+        transcriptEn:
+          "Today we will talk about the habit of reading books. Read a book every morning and take notes.",
+        language: "hi",
+      }),
+      {
+        useAi: false,
+        translate: async (text, target) => {
+          expect(target).toBe("my");
+          return text
+            .split("\n")
+            .map((line) => `မြန်မာ ${line}`)
+            .join("\n");
+        },
+      },
+    );
+    expect(result.source).toBe("local");
+    expect(result.tldr).toMatch(/[A-Za-z]/);
+    expect(result.tldr).not.toMatch(/[\u0900-\u097F]/);
+    expect(result.tldrMy).toContain("မြန်မာ");
+    expect(result.pointsMy).toHaveLength(result.points.length);
+    expect(result.pointsMy?.join(" ")).not.toMatch(/[\u0900-\u097F]/);
+  });
+
+  it("returns an original-language recap with no translation when translation is off", async () => {
+    const result = await generateRecap(
+      recapInput({
+        title: "January plan",
+        transcript: "आज हम किताब पढ़ने की आदत के बारे में बात करेंगे। रोज़ सुबह किताब पढ़ें।",
+        language: "hi",
+      }),
+      { useAi: false, translate: null },
+    );
+    expect(result.source).toBe("local");
+    expect(result.tldr).toMatch(/[\u0900-\u097F]/);
+    expect(result.tldrMy).toBeUndefined();
+  });
+
   it("falls back to the local recap when the AI call fails or returns nothing useful", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const failed = await generateRecap(recapInput(), {

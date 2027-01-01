@@ -52,11 +52,16 @@ export function lexicalScore(item: Item, query: string): LexicalResult {
     { key: "note", weight: 6, value: normalizeText(item.note ?? "") },
     { key: "summary", weight: 6, value: normalizeText(item.summary ?? "") },
     { key: "summaryEn", weight: 4, value: normalizeText(item.summaryEn ?? "") },
+    { key: "summaryMy", weight: 4, value: normalizeText(item.summaryMy ?? "") },
     { key: "keyPoints", weight: 4, value: normalizeText(item.keyPoints.join(" ")) },
+    { key: "keyPointsMy", weight: 4, value: normalizeText((item.keyPointsMy ?? []).join(" ")) },
     { key: "creator", weight: 4, value: normalizeText(item.creator ?? "") },
     { key: "description", weight: 3, value: normalizeText(item.description ?? "") },
     { key: "actionSteps", weight: 2, value: normalizeText(item.actionSteps.join(" ")) },
+    { key: "actionStepsMy", weight: 2, value: normalizeText((item.actionStepsMy ?? []).join(" ")) },
     { key: "transcript", weight: 1.5, value: normalizeText(item.transcript ?? "") },
+    { key: "transcriptEn", weight: 1.5, value: normalizeText(item.transcriptEn ?? "") },
+    { key: "transcriptMy", weight: 1.5, value: normalizeText(item.transcriptMy ?? "") },
     { key: "groupName", weight: 1, value: normalizeText(item.groupName ?? "") },
   ];
 

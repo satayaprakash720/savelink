@@ -66,10 +66,15 @@ CREATE TABLE IF NOT EXISTS items (
   transcript TEXT,
   transcript_source TEXT,
   transcript_language TEXT,
+  transcript_en TEXT,
+  transcript_my TEXT,
   summary TEXT,
   summary_en TEXT,
+  summary_my TEXT,
   key_points TEXT NOT NULL DEFAULT '[]',
+  key_points_my TEXT NOT NULL DEFAULT '[]',
   action_steps TEXT NOT NULL DEFAULT '[]',
+  action_steps_my TEXT NOT NULL DEFAULT '[]',
   keywords TEXT NOT NULL DEFAULT '[]',
   language TEXT,
   note TEXT,
@@ -95,10 +100,15 @@ CREATE TABLE IF NOT EXISTS link_cache (
   transcript TEXT,
   transcript_source TEXT,
   transcript_language TEXT,
+  transcript_en TEXT,
+  transcript_my TEXT,
   summary TEXT,
   summary_en TEXT,
+  summary_my TEXT,
   key_points TEXT NOT NULL DEFAULT '[]',
+  key_points_my TEXT NOT NULL DEFAULT '[]',
   action_steps TEXT NOT NULL DEFAULT '[]',
+  action_steps_my TEXT NOT NULL DEFAULT '[]',
   keywords TEXT NOT NULL DEFAULT '[]',
   language TEXT,
   embedding TEXT,
@@ -292,6 +302,32 @@ function migrateSharedFiles(db: Database.Database): void {
   );
 }
 
+/**
+ * Adds the automatic-translation columns to databases created before English
+ * and Burmese versions were stored alongside the original item.
+ */
+function migrateTranslations(db: Database.Database): void {
+  const columns: Array<[string, string]> = [
+    ["transcript_en", "TEXT"],
+    ["transcript_my", "TEXT"],
+    ["summary_my", "TEXT"],
+    ["key_points_my", "TEXT NOT NULL DEFAULT '[]'"],
+    ["action_steps_my", "TEXT NOT NULL DEFAULT '[]'"],
+  ];
+  for (const table of ["items", "link_cache"]) {
+    const existing = new Set(
+      (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(
+        (column) => column.name,
+      ),
+    );
+    for (const [name, type] of columns) {
+      if (!existing.has(name)) {
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
+      }
+    }
+  }
+}
+
 type DbGlobal = typeof globalThis & {
   __linknestDbs?: Map<string, Database.Database>;
 };
@@ -323,6 +359,7 @@ export function getDb(): Database.Database {
   db.exec(SCHEMA);
   migrateUsers(db);
   migrateSharedFiles(db);
+  migrateTranslations(db);
   migrateSeedUrls(db);
   dbGlobal.__linknestDbs.set(dbPath, db);
   return db;

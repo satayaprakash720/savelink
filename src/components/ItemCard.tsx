@@ -60,8 +60,8 @@ export function ItemCard({
   const tags = item.keywords.slice(0, 4);
   const extraTags = Math.max(0, item.keywords.length - tags.length);
   const snippet =
-    item.summary ||
     item.summaryEn ||
+    item.summary ||
     (item.status === "needs_transcript"
       ? "No captions found yet. Open this link to paste a transcript or upload audio."
       : item.status === "failed"
