@@ -23,6 +23,13 @@ const STOP_WORDS = new Set([
   "make", "made", "new", "now", "here", "well", "way", "thing", "things", "really", "much",
   "many", "every", "even", "still", "want", "need", "know", "see", "watch", "video", "link",
   "http", "https", "www", "com", "html", "amp", "nbsp",
+  // Spoken filler that adds noise to transcripts but not meaning.
+  "because", "without", "right", "okay", "going", "gonna", "gotta", "guys", "lot", "lots",
+  "stuff", "kind", "kinda", "sort", "actually", "basically", "literally", "maybe", "probably",
+  "perhaps", "quite", "rather", "pretty", "little", "today", "tomorrow", "yesterday", "let",
+  "lets", "tell", "told", "said", "says", "say", "come", "came", "go", "went", "take", "took",
+  "give", "gave", "good", "bad", "sure", "yes", "yeah", "hey", "hello", "everyone", "people",
+  "person", "anyone", "someone", "something", "anything", "everything", "nothing",
 ]);
 
 const MYANMAR_PATTERN = /[\u1000-\u109F\uAA60-\uAA7F\uA9E0-\uA9FF]/;
@@ -42,14 +49,36 @@ function normalize(value: string | null | undefined): string {
   return (value ?? "").replace(/\u00a0/g, " ").replace(/\s+/g, " ").trim();
 }
 
+// Splits after . ! ? ။ (plus closing quotes/brackets) only when whitespace
+// follows, so decimals (4.5), domains (codewithharry.com) and ellipses stay
+// inside one sentence.
+const SENTENCE_BREAK = /(?<=[.!?။]["'”’)\]]*)\s+/u;
+
+function splitOverlongPiece(piece: string): string[] {
+  if (piece.length <= 420) return [piece];
+  const parts: string[] = [];
+  let rest = piece;
+  while (rest.length > 420) {
+    const window = rest.slice(0, 320);
+    let cut = Math.max(window.lastIndexOf("; "), window.lastIndexOf(", "));
+    if (cut < 120) cut = window.lastIndexOf(" ");
+    if (cut < 80) cut = 300;
+    parts.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) parts.push(rest);
+  return parts;
+}
+
 export function splitSentences(text: string): string[] {
   const cleaned = normalize(text);
   if (!cleaned) return [];
-  const pieces = cleaned.match(/[^.!?။]+[.!?။]+["'”’)\]]*|[^.!?။]+$/gu) ?? [cleaned];
-  return pieces
+  const pieces = cleaned
+    .split(SENTENCE_BREAK)
+    .flatMap(splitOverlongPiece)
     .map((piece) => piece.trim())
-    .filter((piece) => piece.length >= 12)
-    .slice(0, 120);
+    .filter((piece) => piece.length >= 12);
+  return pieces.slice(0, 160);
 }
 
 export function extractLocalKeywords(
@@ -98,7 +127,10 @@ export function extractLocalKeywords(
     })
     .map(([token]) => token);
 
-  return normalizeKeywords([...hashtags, ...ranked]).slice(0, limit);
+  // Keep a few author hashtags first (they are high-signal), then fill the
+  // rest from the most frequent title/description/transcript words so one
+  // long hashtag block cannot crowd out the real topics.
+  return normalizeKeywords([...hashtags.slice(0, 4), ...ranked]).slice(0, limit);
 }
 
 export type LocalSummary = {
@@ -107,27 +139,64 @@ export type LocalSummary = {
   actionSteps: string[];
 };
 
-/** A deterministic, no-AI fallback that extracts the most useful sentences. */
-export function localSummarize(text: string): LocalSummary {
-  const cleaned = normalize(text);
-  if (!cleaned) return { summary: "", keyPoints: [], actionSteps: [] };
+export type LocalSummaryOptions = {
+  /** Title words are treated as main keywords when scoring sentences. */
+  title?: string | null;
+  /**
+   * Pick the most keyword-rich sentences instead of the opening sentences.
+   * Used for spoken transcripts, whose first lines are usually greetings.
+   */
+  salient?: boolean;
+};
+
+const ACTION_CUES =
+  /^(?:step\s*\d+|first|second|third|then|next|finally|try|use|start|begin|make sure|remember|avoid|practice|create|build|write|set|keep|focus|don't|do not)\b/i;
+
+function contentTokens(value: string | null | undefined): string[] {
+  if (!value) return [];
+  const tokens = value.normalize("NFC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  const out: string[] = [];
+  for (const raw of tokens) {
+    const token = raw.replace(/^_+|_+$/g, "");
+    if (!token) continue;
+    const latin = /^[a-z0-9]+$/.test(token);
+    if (latin && (token.length < 3 || STOP_WORDS.has(token) || /^\d+$/.test(token))) continue;
+    if (!latin && token.length < 2) continue;
+    if (/^\d+$/.test(token)) continue;
+    out.push(token);
+  }
+  return out;
+}
+
+function buildSummaryText(
+  picks: Array<{ sentence: string; index: number }>,
+  cleaned: string,
+): string {
+  const ordered = [...picks].sort((a, b) => a.index - b.index);
+  let summary = ordered.map((pick) => pick.sentence).join(" ");
+  if (summary.length > 560) summary = `${summary.slice(0, 557).trimEnd()}…`;
+  if (summary.length < 25) summary = cleaned.slice(0, 320);
+  return summary;
+}
+
+/** Lead-based extract for articles: the opening sentences already state the topic. */
+function leadSummarize(cleaned: string): LocalSummary {
   const sentences = splitSentences(cleaned);
   if (!sentences.length) {
     return { summary: cleaned.slice(0, 320), keyPoints: [], actionSteps: [] };
   }
 
   const summaryParts = sentences.slice(0, 2);
-  let summary = summaryParts.join(" ");
-  if (summary.length > 560) summary = `${summary.slice(0, 557).trimEnd()}…`;
-  if (summary.length < 25) summary = cleaned.slice(0, 320);
+  const summary = buildSummaryText(
+    summaryParts.map((sentence, index) => ({ sentence, index })),
+    cleaned,
+  );
 
   const used = new Set(summaryParts.map((sentence) => sentence.toLowerCase()));
   const remaining = sentences.filter((sentence) => !used.has(sentence.toLowerCase()));
 
-  const actionCues =
-    /^(?:step\s*\d+|first|second|third|then|next|finally|try|use|start|begin|make sure|remember|avoid|practice|create|build|write|set|keep|focus|don't|do not)\b/i;
   const actionSteps = remaining
-    .filter((sentence) => actionCues.test(sentence) && sentence.length <= 260)
+    .filter((sentence) => ACTION_CUES.test(sentence) && sentence.length <= 260)
     .slice(0, 3);
 
   const actionSet = new Set(actionSteps.map((sentence) => sentence.toLowerCase()));
@@ -136,7 +205,75 @@ export function localSummarize(text: string): LocalSummary {
     .slice(0, 4)
     .map((sentence) => sentence.replace(/^[-•*\d.)\s]+/, "").trim());
 
-  return { summary, keyPoints, actionSteps, };
+  return { summary, keyPoints, actionSteps };
+}
+
+/**
+ * Keyword-aware extract for transcripts: scores every sentence by how many
+ * frequent and title keywords it contains, so the summary and key points are
+ * built around the video's main keywords instead of a greeting or intro.
+ */
+function salientSummarize(cleaned: string, title?: string | null): LocalSummary {
+  const sentences = splitSentences(cleaned);
+  if (!sentences.length) {
+    return { summary: cleaned.slice(0, 320), keyPoints: [], actionSteps: [] };
+  }
+
+  const titleTerms = new Set(contentTokens(title));
+  const sentenceTokens = sentences.map((sentence) => contentTokens(sentence));
+  const frequencies = new Map<string, number>();
+  for (const tokens of sentenceTokens) {
+    for (const token of new Set(tokens)) {
+      frequencies.set(token, (frequencies.get(token) ?? 0) + 1);
+    }
+  }
+
+  const scored = sentences.map((sentence, index) => {
+    const tokens = sentenceTokens[index] ?? [];
+    let raw = 0;
+    for (const token of new Set(tokens)) {
+      raw += (frequencies.get(token) ?? 0) + (titleTerms.has(token) ? 3 : 0);
+    }
+    let score = tokens.length ? raw / Math.sqrt(tokens.length + 3) : 0;
+    if (index === 0) score *= 1.25;
+    else if (index === 1) score *= 1.1;
+    if (sentence.endsWith("?")) score *= 0.55;
+    if (tokens.length < 5) score *= 0.5;
+    if (tokens.length > 50) score *= 0.75;
+    return { sentence, index, score };
+  });
+
+  const ranked = [...scored].sort((a, b) => b.score - a.score || a.index - b.index);
+  const summaryPicks = ranked.slice(0, 2);
+  const summary = buildSummaryText(summaryPicks, cleaned);
+
+  const chosen = new Set(summaryPicks.map((pick) => pick.index));
+  const actionSteps: string[] = [];
+  for (const entry of ranked) {
+    if (actionSteps.length >= 3) break;
+    if (chosen.has(entry.index)) continue;
+    if (ACTION_CUES.test(entry.sentence) && entry.sentence.length <= 260) {
+      actionSteps.push(entry.sentence);
+      chosen.add(entry.index);
+    }
+  }
+  actionSteps.sort((a, b) => sentences.indexOf(a) - sentences.indexOf(b));
+
+  const keyPoints = ranked
+    .filter((entry) => !chosen.has(entry.index))
+    .sort((a, b) => a.index - b.index)
+    .filter((entry) => entry.sentence.length >= 30 && entry.sentence.length <= 320)
+    .slice(0, 4)
+    .map((entry) => entry.sentence.replace(/^[-•*\d.)\s]+/, "").trim());
+
+  return { summary, keyPoints, actionSteps };
+}
+
+/** A deterministic, no-AI fallback that extracts the most useful sentences. */
+export function localSummarize(text: string, options: LocalSummaryOptions = {}): LocalSummary {
+  const cleaned = normalize(text);
+  if (!cleaned) return { summary: "", keyPoints: [], actionSteps: [] };
+  return options.salient ? salientSummarize(cleaned, options.title) : leadSummarize(cleaned);
 }
 
 export type AnalyzeOptions = {
@@ -251,7 +388,19 @@ export async function analyzeExtracted(
     const textForFallback = hasFullSource || sourceText
       ? [sourceText, description].filter(Boolean).join("\n")
       : description ?? "";
-    const local = localSummarize(textForFallback);
+    // Spoken transcripts (captions, pasted or transcribed audio) open with
+    // greetings and small talk, so pick the keyword-rich sentences instead.
+    const isSpokenTranscript = Boolean(
+      sourceText &&
+        (extracted.kind === "video" ||
+          extracted.transcriptSource === "captions" ||
+          extracted.transcriptSource === "manual" ||
+          extracted.transcriptSource === "audio"),
+    );
+    const local = localSummarize(
+      isSpokenTranscript ? sourceText ?? "" : textForFallback,
+      isSpokenTranscript ? { title, salient: true } : undefined,
+    );
     summary = local.summary || null;
     summaryEn = null;
     keyPoints = local.keyPoints;

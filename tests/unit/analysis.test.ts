@@ -72,6 +72,46 @@ describe("local summarizer", () => {
     expect(keywords).toContain("study");
     expect(keywords.length).toBeLessThanOrEqual(8);
   });
+
+  it("keeps a few hashtags, then fills keywords with real topic words", () => {
+    const keywords = extractLocalKeywords(
+      "DSA NITRO launch",
+      "Enroll in DSA NITRO #dsa #nitro #placement #coding #cpp #java #python #webdev #ml #ai",
+      "The DSA NITRO batch covers placement DSA, C++, aptitude and AI fluency for students.",
+    );
+    expect(keywords.length).toBeLessThanOrEqual(8);
+    expect(keywords.slice(0, 4)).toEqual(["dsa", "nitro", "placement", "coding"]);
+    expect(keywords).toContain("aptitude");
+    expect(keywords).toContain("students");
+  });
+
+  it("does not split decimals, domains or ellipses into separate sentences", () => {
+    const sentences = splitSentences(
+      "The batch runs 4.5 months. Enroll at codewithharry.com today... Classes start soon!",
+    );
+    expect(sentences).toEqual([
+      "The batch runs 4.5 months.",
+      "Enroll at codewithharry.com today...",
+      "Classes start soon!",
+    ]);
+  });
+
+  it("picks keyword-rich sentences for spoken transcripts", () => {
+    const transcript = [
+      "Happy New Year everyone!",
+      "Welcome back to the channel and thanks for watching.",
+      "Today we are launching our complete DSA placement batch.",
+      "It covers C++, data structures, algorithms and aptitude practice for interviews.",
+      "Students also get weekly contests and resume reviews.",
+    ].join(" ");
+    const result = localSummarize(transcript, {
+      title: "Complete DSA + Aptitude Placement Batch",
+      salient: true,
+    });
+    expect(result.summary).toContain("DSA placement batch");
+    expect(result.summary).toContain("aptitude practice");
+    expect(result.summary).not.toContain("Happy New Year");
+  });
 });
 
 describe("analyzeExtracted", () => {
