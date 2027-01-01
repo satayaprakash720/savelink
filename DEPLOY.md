@@ -6,7 +6,7 @@ There are four free-tier deployment paths:
 
 | Option | Runs without your PC? | Rough effort | Card at signup? | Notes |
 | --- | --- | --- | --- | --- |
-| **A. Railway Free** (section 0 below) | **Yes** | Low | **No** | $0/month. Monthly usage credit, 1 vCPU / 0.5 GB RAM per service, 0.5 GB persistent volume, HTTPS on `*.up.railway.app`. Services sleep after 5–10 minutes without outbound traffic and wake on the next request. New accounts start on a 30-day Trial, then switch to Free. Deploying SaveLink here is not yet tested live — see sections 0.1, 0.3 and 0.6. |
+| **A. Railway Free** (section 0 below) | **Yes** | Low | **No** | $0/month. Monthly usage credit, 1 vCPU / 0.5 GB RAM per service, 0.5 GB persistent volume, HTTPS on `*.up.railway.app`. Services sleep after 5–10 minutes without outbound traffic and wake on the next request. New accounts start on a 30-day Trial, then switch to Free. Live-tested on Railway — see sections 0.4 and 0.6. |
 | **B. AlwaysData Free** (section 0A) | **Yes** | Medium | **Yes — credit/debit card validation required** (no charge) | AlwaysData's pricing page advertises "no credit card", but its live registration form requires validating a credit or debit card — checked December 26, 2026. **Skip this option if you have no card.** Otherwise: 1 GB disk, 256 MB RAM, ¼ CPU, `*.alwaysdata.net`, 30-minute idle stop, 3-day provider backups. |
 | **C. Oracle Cloud Always Free** (sections 1–12) | **Yes** | High | Yes (identity verification) | Full VM with Tailscale Funnel, Litestream, restic and monitoring. Oracle signup also asks for a payment card for identity verification; signup/availability can be a hurdle. |
 | **D. Your PC + Tailscale Funnel** (section 0B) | No — PC stays on | Low | **No** | Free, no hosting signup and no card, but the site is only online while your computer is awake and connected. |
@@ -17,7 +17,7 @@ There are four free-tier deployment paths:
 
 ## 0. Option A — Railway Free runbook (no card, no PC left on)
 
-Railway Free is the best fit for SaveLink without a credit card: it runs the existing Next.js app as a normal Node server, gives it HTTPS and a persistent volume, and does **not** need your PC. Plan details below were checked against Railway's live documentation and staff replies on December 26, 2026. A deployment from this repo has not been run live yet — treat the first deploy as a trial (section 0.6).
+Railway Free is the best fit for SaveLink without a credit card: it runs the existing Next.js app as a normal Node server, gives it HTTPS and a persistent volume, and does **not** need your PC. Plan details below were checked against Railway's live documentation and staff replies on December 26, 2026. A deployment of this repo has been run live on Railway — see sections 0.4 and 0.6.
 
 ### 0.1 What Railway Free includes (and what it costs)
 
@@ -109,7 +109,8 @@ The whole app state is `/data/linknest.db` (plus its `-wal`/`-shm` companions) o
 
 - Verified locally: the standard production build (`npm run build` / `npm run start`) serves `/api/health`, `/login`, `/signup` and `/manifest.webmanifest`; the SQLite backup helper produces a verified snapshot.
 - Plan details were checked against Railway's live docs and staff replies on December 26, 2026.
-- **Not yet verified live on Railway:** the first Railpack build of this repo, real memory use under the 0.5 GB RAM cap, outbound page fetching from Railway (and Limited Trial restrictions), cold-start latency after idle sleep, the `railway ssh` backup path, and the Trial → Free transition. Treat the first deploy (section 0.4) as the real test.
+- **Verified live on Railway (January 1, 2027):** reference deployment at <https://savelink-production.up.railway.app> (project and service `savelink`, region `ams`, generated HTTPS domain, volume mounted at `/data`, `DATABASE_PATH=/data/linknest.db`, `NODE_ENV=production`, `COOKIE_SECURE=true`, `NEXT_TELEMETRY_DISABLED=1`, `PORT=3000`). The GitHub-connected service built with Railpack using Node 22.12.0 from `.nvmrc` (about 2–3 minutes), including `better-sqlite3`. Live checks passed: `/api/health` returned `{"ok":true,"service":"savelink"}` with `Cache-Control: no-store`; `/`, `/login`, `/signup` and `/save` returned 200; `/app/files`, `/share/test` and `/api/files` returned 404. Signup, session cookie login, saving a real Wikipedia article over outbound HTTPS (201 in under a second), the built-in local summary, item list/detail, and a local Ask Your Nest answer with `[S1]` citations all worked without an AI key. Data survived a redeploy on the mounted volume (a test account was removed afterwards by replacing the volume, and login for it then returned 401).
+- **Still not verified live:** real memory use under the Free 0.5 GB RAM cap, cold-start latency after idle sleep, the `railway ssh` / `railway volume files` backup paths (SSH port 22 was unreachable from the test network), and the Trial → Free transition.
 - If Railway limits get in the way, use the PC fallback (Option D, section 0B) or the Oracle runbook (Option C, sections 1–12). Do not use AlwaysData Free unless you have a card to validate at signup (section 0A).
 
 ---
@@ -143,7 +144,7 @@ From AlwaysData's public pricing page and help docs (checked December 2026):
 ### 0A.3 Build the Linux bundle on your PC
 
 ```powershell
-cd C:\Users\USER\linknest
+cd savelink
 npm run deploy:alwaysdata:bundle
 ```
 
