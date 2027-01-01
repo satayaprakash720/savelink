@@ -124,7 +124,7 @@ All are optional for local use. Copy `.env.example` to `.env.local` and edit. On
 
 **No key (default): free and local**
 
-- Summaries, key points, and action steps come from a deterministic extractive summarizer over the available page text, description, or captions/transcript.
+- Summaries, key points, and action steps come from a deterministic extractive summarizer over the available page text, description, or captions/transcript. Spoken transcripts (captions, pasted or uploaded audio) are summarized around their most frequent and title-matching keywords rather than the opening greeting.
 - Long-video recaps use a local extractive recap (lead sentences as a TL;DR plus spread key sentences).
 - Nest answers with local intent detection and retrieval over accessible saved items: library search, picks, saved-link summaries, feature help, and URL saving still work. It does not make open-ended AI conversation without a key.
 - The **Nest learning coach** still builds the full local check-in card (topics, matching items/notes, coverage, strengths, gaps and next steps) with no key and no network; web picks are simply skipped when web search is off.
@@ -154,7 +154,7 @@ All are optional for local use. Copy `.env.example` to `.env.local` and edit. On
 2. The URL is canonicalized and checked for duplicates in the target library. A reusable public analysis cache (`link_cache`, keyed by canonical URL) is checked first.
 3. Otherwise the page is fetched and parsed:
    - **Websites/articles**: Open Graph/Twitter/meta tags, JSON-LD, readable article text extraction with clutter removal.
-   - **YouTube**: oEmbed metadata + transcript/captions via `youtube-transcript` when available.
+   - **YouTube**: oEmbed metadata plus a multi-client InnerTube player request (iOS, Android, Web, mobile web, TV/embedded fallbacks) with EU consent cookies, and watch-page `ytInitialPlayerResponse` fallback; caption tracks are fetched as JSON3 with XML fallback, and the full video description is read from `shortDescription`.
    - **TikTok**: page metadata/caption extraction and caption track (VTT) parsing when available.
    - **Instagram / Facebook**: oEmbed/metadata attempts with retries.
    - **X/Twitter**: oEmbed + page metadata.
