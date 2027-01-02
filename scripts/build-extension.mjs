@@ -98,6 +98,17 @@ function validateSource(base) {
 
 function zipDirectory(sourceDirPath, zipPath) {
   if (process.platform === "win32") {
+    // bsdtar (built into Windows 10+) writes forward-slash ZIP paths that the
+    // Chrome Web Store and Firefox Add-ons accept; Compress-Archive is a fallback.
+    try {
+      execFileSync("tar.exe", ["-a", "-c", "-f", zipPath, ...FILES], {
+        cwd: sourceDirPath,
+        stdio: "inherit",
+      });
+      return;
+    } catch {
+      // Fall back to PowerShell's Compress-Archive.
+    }
     execFileSync(
       "powershell",
       [
