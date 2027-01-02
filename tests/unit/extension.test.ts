@@ -246,6 +246,33 @@ describe("SaveLink Saver shared helpers", () => {
   it("builds one-origin permission patterns and API URLs", () => {
     expect(S.permissionPatternFor(SITE)).toBe(SITE + "/*");
     expect(S.permissionPatternFor(SITE + "/")).toBe(SITE + "/*");
+    // Chrome/Edge keep non-default ports in match patterns.
+    expect(S.permissionPatternFor("http://localhost:8000")).toBe("http://localhost:8000/*");
+    expect(S.permissionPatternFor("http://127.0.0.1:8000/")).toBe("http://127.0.0.1:8000/*");
+    expect(S.permissionPatternFor("https://savelink.example.com:8443")).toBe(
+      "https://savelink.example.com:8443/*",
+    );
+    // Firefox does not match host permissions that include a port, so ports are dropped.
+    expect(S.permissionPatternFor("http://localhost:8000", { omitPort: true })).toBe(
+      "http://localhost/*",
+    );
+    expect(
+      S.permissionPatternFor("https://savelink.example.com:8443", { omitPort: true }),
+    ).toBe("https://savelink.example.com/*");
+    const firefox = loadExtension({
+      navigator: { userAgent: "Mozilla/5.0 (Windows NT 10.0; rv:140.0) Gecko/20100101 Firefox/140.0" },
+    });
+    expect(firefox.shared.permissionPatternFor("http://127.0.0.1:8000/")).toBe(
+      "http://127.0.0.1/*",
+    );
+    const chrome = loadExtension({
+      navigator: {
+        userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/161.0.0.0 Safari/537.36",
+      },
+    });
+    expect(chrome.shared.permissionPatternFor("http://localhost:8000")).toBe(
+      "http://localhost:8000/*",
+    );
     expect(S.apiUrl(SITE, "/api/items")).toBe(SITE + "/api/items");
     expect(S.apiUrl(SITE + "/", "api/groups")).toBe(SITE + "/api/groups");
     expect(S.apiUrl("http://localhost:8000", "/api/me")).toBe("http://localhost:8000/api/me");
@@ -534,6 +561,29 @@ describe("SaveLink Saver shared helpers", () => {
 
     mock.state.nextPermissionGrant = false;
     expect(await A.requestSitePermission(adapter, SITE)).toBe(false);
+  });
+
+  it("uses the Firefox-style menus namespace when contextMenus is absent", async () => {
+    const mock = createMockChrome();
+    const firefoxChrome: any = { ...mock.chrome, menus: mock.chrome.contextMenus };
+    delete firefoxChrome.contextMenus;
+
+    const adapter = A0.createAdapter(firefoxChrome);
+    await adapter.contextMenusRemoveAll();
+    await adapter.contextMenusCreate({
+      id: "savelink-save-page",
+      title: "Save page to SaveLink",
+      contexts: ["page"],
+    });
+    expect(mock.state.menusRemovedAll).toBe(1);
+    expect(mock.state.menusCreated).toHaveLength(1);
+
+    const { background } = loadBackground(firefoxChrome);
+    background.register();
+    expect(mock.listeners.menuClick).toHaveLength(1);
+    await background.setupContextMenus();
+    expect(mock.state.menusRemovedAll).toBe(2);
+    expect(mock.state.menusCreated).toHaveLength(3);
   });
 
   it("exposes the active tab, badge helpers and rejects missing APIs", async () => {

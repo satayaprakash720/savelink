@@ -199,7 +199,7 @@ npm run typecheck   # TypeScript, no emit
 npm run lint        # ESLint
 npm run test        # Vitest unit + integration tests (188 tests, isolated temp SQLite DBs, no real network)
 npm run test:e2e    # Production build + Playwright end-to-end tests (16 tests)
-npm run test:extension  # Build the Chrome/Firefox extension targets + run extension unit tests (26 tests)
+npm run test:extension  # Build the Chrome/Firefox extension targets + run extension unit tests (27 tests)
 npm run test:all    # Unit/integration then E2E
 ```
 
@@ -332,6 +332,8 @@ Install for testing:
 - **Firefox:** open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and choose `extension/dist/firefox/manifest.json`. Temporary add-ons are removed when Firefox restarts. For a persistent install use Firefox Developer Edition/Nightly with `xpinstall.signatures.required` set to `false` in `about:config` (load `extension/dist/firefox`), or sign the zip through addons.mozilla.org; release Firefox requires signed add-ons.
 
 After installing or rebuilding the extension, open its **Settings/Options** page, enter your SaveLink address (e.g. `https://<service>.up.railway.app`, `https://<vm>.<tailnet>.ts.net`, or `http://localhost:8000`), click **Connect**, and allow access to that site only. Sign in to SaveLink in the same browser, then test with the shortcut, popup, and right-click menus. Extension files are shared between browsers in `extension/`; only the generated `extension/dist/` manifests differ.
+
+**Browser test status:** the packaged extension logic was run in real browsers against a local SaveLink test server — Chromium 161 (29/29 checks), Microsoft Edge 159 (29/29 checks) and Firefox 162 desktop (19/19 checks). Checks covered options Connect, toolbar popup prefill and save, background shortcut save, context menus, badges, and signed-out handling. Firefox uses its `menus` namespace and port-free host permission patterns; Chrome/Edge keep port numbers. Those test runs used test-only manifests pre-granting the test site's host permission (native permission prompts and toolbar clicks cannot be automated), while the shipped zips keep the single optional site permission. Store submission (Chrome Web Store, Edge Add-ons, Firefox Add-ons) still needs the owner's store accounts; the privacy policy is live at `/privacy`.
 
 ---
 

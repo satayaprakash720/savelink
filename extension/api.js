@@ -15,11 +15,24 @@
   function createAdapter(api) {
     if (!api) throw new Error("No browser extension API available.");
 
+    function resolveOwner(target) {
+      const parts = String(target).split(".");
+      let owner = api;
+      for (let index = 0; index < parts.length && owner; index += 1) {
+        let key = parts[index];
+        // Firefox exposes context menus as `menus` (and may not alias
+        // `contextMenus` on the callback-style `chrome` namespace).
+        if (index === 0 && key === "contextMenus" && !owner.contextMenus && owner.menus) {
+          key = "menus";
+        }
+        owner = owner[key];
+      }
+      return owner;
+    }
+
     function invoke(target, method, args) {
       return new Promise((resolve, reject) => {
-        const owner = String(target)
-          .split(".")
-          .reduce((acc, key) => (acc ? acc[key] : undefined), api);
+        const owner = resolveOwner(target);
         if (!owner || typeof owner[method] !== "function") {
           reject(new Error("Missing browser API: " + target + "." + method));
           return;

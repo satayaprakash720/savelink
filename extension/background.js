@@ -283,9 +283,12 @@
       chromeApi.commands.onCommand.addListener((command) => {
         void handleCommand(command);
       });
-      chromeApi.contextMenus.onClicked.addListener((info, tab) => {
-        void handleContextMenuClick(info, tab);
-      });
+      const menuApi = chromeApi.contextMenus || chromeApi.menus;
+      if (menuApi && menuApi.onClicked && typeof menuApi.onClicked.addListener === "function") {
+        menuApi.onClicked.addListener((info, tab) => {
+          void handleContextMenuClick(info, tab);
+        });
+      }
       chromeApi.notifications.onClicked.addListener((notificationId) => {
         void handleNotificationClick(notificationId);
       });

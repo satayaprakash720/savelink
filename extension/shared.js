@@ -39,9 +39,37 @@
     return { ok: true, origin: url.origin };
   }
 
-  /** Chrome/Firefox match pattern that grants access to one origin only. */
-  function permissionPatternFor(origin) {
-    return String(origin || "").replace(/\/+$/, "") + "/*";
+  /** Firefox is the only target browser whose user agent contains "Firefox/". */
+  function isFirefoxRuntime() {
+    try {
+      return (
+        typeof navigator !== "undefined" &&
+        /\bFirefox\//.test(String((navigator && navigator.userAgent) || ""))
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Match pattern that grants access to one origin only.
+   * Chrome/Edge include a non-default port (localhost:8000). Firefox does not
+   * match host permissions that include a port, so it gets the host name only.
+   */
+  function permissionPatternFor(origin, options) {
+    const value = String(origin || "").replace(/\/+$/, "");
+    const omitPort =
+      options && typeof options.omitPort === "boolean" ? options.omitPort : isFirefoxRuntime();
+    try {
+      const url = new URL(value);
+      if ((url.protocol === "http:" || url.protocol === "https:") && url.hostname) {
+        const host = omitPort ? url.hostname : url.host;
+        return url.protocol + "//" + host + "/*";
+      }
+    } catch {
+      // Fall back to the plain string form below.
+    }
+    return value + "/*";
   }
 
   function apiUrl(baseUrl, path) {
