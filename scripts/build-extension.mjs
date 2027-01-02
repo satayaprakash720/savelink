@@ -123,7 +123,7 @@ const ffManifest = firefoxManifest(baseManifest);
 await writeFile(path.join(firefoxDir, "manifest.json"), JSON.stringify(ffManifest, null, 2) + "\n");
 // Keep the generated Firefox manifest next to the other platform files for reference.
 console.log("built extension/dist/chrome  (Chrome + Edge)");
-console.log("built extension/dist/firefox (Firefox 121+)");
+console.log("built extension/dist/firefox (Firefox 140+ desktop)");
 
 if (wantZip) {
   const version = baseManifest.version;

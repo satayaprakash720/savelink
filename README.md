@@ -322,7 +322,7 @@ npm run test:extension      # build + extension unit tests (Vitest)
 `npm run extension:build` writes:
 
 - `extension/dist/chrome/` — load unpacked in **Chrome** or **Edge** (Manifest V3 service worker),
-- `extension/dist/firefox/` — load in **Firefox** (Manifest V3 event page, `menus` permission, `browser_specific_settings.gecko`),
+- `extension/dist/firefox/` - load in **Firefox 140+ desktop** (Manifest V3 event page, `menus` permission, `browser_specific_settings.gecko`),
 - `extension/dist/savelink-saver-chrome-1.0.0.zip` and `extension/dist/savelink-saver-firefox-1.0.0.zip` — packaged archives for store submission/distribution.
 
 Install for testing:
