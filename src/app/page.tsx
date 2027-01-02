@@ -547,6 +547,7 @@ export default async function LandingPage() {
           <nav className="footer-links" aria-label="Footer navigation">
             <a href="#how">How it works</a>
             <a href="#features">Features</a>
+            <Link href="/privacy">Privacy</Link>
             {user ? (
               <Link href="/app">Open app</Link>
             ) : (

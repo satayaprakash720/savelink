@@ -14,7 +14,7 @@
           <p class="eyebrow">Browser extension</p>
           <h1>SaveLink Saver settings</h1>
           <p class="hero-sub">
-            Connect this browser to your self-hosted SaveLink site. Saving works from the toolbar,
+            Connect this browser to your SaveLink site. Saving works from the toolbar,
             the right-click menu, and the <kbd id="shortcut-label">Ctrl+Shift+S</kbd> shortcut.
           </p>
         </div>
@@ -24,8 +24,8 @@
         <h2 id="site-heading">Your SaveLink site</h2>
         <p class="card-sub">
           Enter the address you use to open SaveLink (for example
-          <code>https://your-save-link.ts.net</code>). Remote addresses must use <code>https://</code>;
-          <code>http://localhost</code> is allowed for local testing.
+          <code>https://savelink-production.up.railway.app</code>). Remote addresses must use
+          <code>https://</code>; <code>http://localhost</code> is allowed for local testing.
         </p>
 
         <form id="site-form" novalidate>
@@ -38,7 +38,7 @@
               inputmode="url"
               spellcheck="false"
               autocomplete="off"
-              placeholder="https://your-save-link.ts.net"
+              placeholder="https://savelink-production.up.railway.app"
               aria-describedby="site-hint"
             />
             <button type="submit" id="connect-button" class="primary">Connect</button>

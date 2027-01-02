@@ -967,7 +967,10 @@ describe("SaveLink Saver manifests, packaging and static pages", () => {
     expect(firefoxManifest.permissions).toEqual(["storage", "activeTab", "notifications", "menus"]);
     expect(firefoxManifest.optional_host_permissions).toEqual(manifest.optional_host_permissions);
     expect(firefoxManifest.browser_specific_settings.gecko.id).toBe("savelink-saver@savelink.app");
-    expect(firefoxManifest.browser_specific_settings.gecko.strict_min_version).toBe("121.0");
+    expect(firefoxManifest.browser_specific_settings.gecko.strict_min_version).toBe("140.0");
+    expect(firefoxManifest.browser_specific_settings.gecko.data_collection_permissions).toEqual({
+      required: ["none"],
+    });
     expect(firefoxManifest.action).toEqual(manifest.action);
 
     for (const folder of ["chrome", "firefox"]) {
