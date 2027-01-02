@@ -323,7 +323,17 @@ npm run test:extension      # build + extension unit tests (Vitest)
 
 - `extension/dist/chrome/` — load unpacked in **Chrome** or **Edge** (Manifest V3 service worker),
 - `extension/dist/firefox/` - load in **Firefox 140+ desktop** (Manifest V3 event page, `menus` permission, `browser_specific_settings.gecko`),
-- `extension/dist/savelink-saver-chrome-1.0.0.zip` and `extension/dist/savelink-saver-firefox-1.0.0.zip` — packaged archives for store submission/distribution.
+- `extension/dist/savelink-saver-chrome-1.0.0.zip` and `extension/dist/savelink-saver-firefox-1.0.0.zip` — packaged archives for store submission/distribution,
+- `public/extension/savelink-saver-chrome-1.0.0.zip` and `public/extension/savelink-saver-firefox-1.0.0.zip` — the same archives served by the live `/install` page.
+
+### Free install page
+
+`/install` (for example `https://savelink-production.up.railway.app/install`) is the public, no-payment install page for **SaveLink Saver**. It detects the visitor's browser and shows simple steps, a copy button for the SaveLink address, and direct download buttons:
+
+- **Chrome / Edge:** free ZIP download, unzip, `chrome://extensions` or `edge://extensions`, Developer mode, **Load unpacked**.
+- **Firefox 140+ desktop:** free temporary install from the ZIP through `about:debugging`.
+
+No one is charged to install or use the extension. Microsoft Edge Add-ons and Firefox Add-ons are free to publish (the owner signs in with a free account; review time varies). The official Chrome Web Store charges a one-time developer registration fee, so Chrome users are offered the same extension as a free direct download instead. The page also points to the free bookmarklet and mobile Quick save for anyone who cannot or does not want to install an extension.
 
 Install for testing:
 
@@ -333,7 +343,7 @@ Install for testing:
 
 After installing or rebuilding the extension, open its **Settings/Options** page, enter your SaveLink address (e.g. `https://<service>.up.railway.app`, `https://<vm>.<tailnet>.ts.net`, or `http://localhost:8000`), click **Connect**, and allow access to that site only. Sign in to SaveLink in the same browser, then test with the shortcut, popup, and right-click menus. Extension files are shared between browsers in `extension/`; only the generated `extension/dist/` manifests differ.
 
-**Browser test status:** the packaged extension logic was run in real browsers against a local SaveLink test server — Chromium 161 (29/29 checks), Microsoft Edge 159 (29/29 checks) and Firefox 162 desktop (19/19 checks). Checks covered options Connect, toolbar popup prefill and save, background shortcut save, context menus, badges, and signed-out handling. Firefox uses its `menus` namespace and port-free host permission patterns; Chrome/Edge keep port numbers. Those test runs used test-only manifests pre-granting the test site's host permission (native permission prompts and toolbar clicks cannot be automated), while the shipped zips keep the single optional site permission. Store submission (Chrome Web Store, Edge Add-ons, Firefox Add-ons) still needs the owner's store accounts; the privacy policy is live at `/privacy`.
+**Browser test status:** the packaged extension logic was run in real browsers against a local SaveLink test server — Chromium 161 (29/29 checks), Microsoft Edge 159 (29/29 checks) and Firefox 162 desktop (19/19 checks). Checks covered options Connect, toolbar popup prefill and save, background shortcut save, context menus, badges, and signed-out handling. Firefox uses its `menus` namespace and port-free host permission patterns; Chrome/Edge keep port numbers. Those test runs used test-only manifests pre-granting the test site's host permission (native permission prompts and toolbar clicks cannot be automated), while the shipped zips keep the single optional site permission. Store submission (Chrome Web Store, Edge Add-ons, Firefox Add-ons) still needs the owner's store accounts; the privacy policy is live at `/privacy`, and the free `/install` page hosts direct downloads and setup steps for all three browsers.
 
 ---
 
@@ -441,7 +451,7 @@ linknest/
 | `npm run test` / `npm run test:watch` | Vitest unit + integration tests. |
 | `npm run test:e2e` | Build, then Playwright E2E using the E2E server on port 3100. |
 | `npm run test:all` | Unit/integration then E2E. |
-| `npm run extension:build` | Build `extension/dist/chrome`, `extension/dist/firefox` and the store-ready zips. |
+| `npm run extension:build` | Build `extension/dist/chrome`, `extension/dist/firefox`, the store-ready zips and the `/install` downloads in `public/extension/`. |
 | `npm run extension:icons` | Regenerate the extension PNG icons from `public/icon.svg` (needs `sharp`). |
 | `npm run test:extension` | Build the extension, then run `tests/unit/extension.test.ts` with Vitest. |
 | `npm run sqlite:prebuild` | Repair a missing `better-sqlite3` prebuilt binary via curl + tar. |

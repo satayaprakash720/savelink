@@ -116,6 +116,21 @@ export default async function DashboardPage({ searchParams }: { searchParams: Se
 
       <CoachCallout />
 
+      <section className="panel extension-callout" aria-labelledby="extension-callout-title">
+        <div>
+          <p className="eyebrow">SaveLink Saver</p>
+          <h2 id="extension-callout-title">Save pages faster with the free extension.</h2>
+          <p>
+            Add a SaveLink button to Chrome, Edge or Firefox, then press Ctrl+Shift+S on any page to
+            save it straight to your library.
+          </p>
+        </div>
+        <Link href="/install" className="btn btn-primary btn-sm">
+          Install free extension
+          <ArrowRight size={16} aria-hidden="true" />
+        </Link>
+      </section>
+
       <BookmarkletCard />
 
       <section className="stats-grid" aria-label="Your SaveLink at a glance">

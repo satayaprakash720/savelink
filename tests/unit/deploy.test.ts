@@ -461,7 +461,7 @@ describe("SaveLink deployment files", () => {
       "Pro/Enterprise",
       "Option D",
       "section 0B",
-      "Not yet verified live",
+      "Still not verified live",
     ]) {
       expect(doc.toLowerCase()).toContain(needle.toLowerCase());
     }

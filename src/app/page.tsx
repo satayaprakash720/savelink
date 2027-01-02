@@ -62,6 +62,7 @@ export default async function LandingPage() {
             <a href="#features">Features</a>
             <a href="#coach">Nest coach</a>
             <a href="#friends">For friends</a>
+            <Link href="/install">Install extension</Link>
           </nav>
           <div className="landing-actions">
             {user ? (
@@ -547,6 +548,7 @@ export default async function LandingPage() {
           <nav className="footer-links" aria-label="Footer navigation">
             <a href="#how">How it works</a>
             <a href="#features">Features</a>
+            <Link href="/install">Install extension</Link>
             <Link href="/privacy">Privacy</Link>
             {user ? (
               <Link href="/app">Open app</Link>

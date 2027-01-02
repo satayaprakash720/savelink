@@ -5,6 +5,7 @@
  *   extension/dist/chrome/    Chrome & Edge (Manifest V3 service worker)
  *   extension/dist/firefox/   Firefox (Manifest V3 event page + gecko id)
  *   extension/dist/*.zip      Optional store-upload archives (--zip)
+ *   public/extension/*.zip    Copies for the free /install download page (--zip)
  *
  * Source files stay in extension/ and can be loaded directly as an unpacked
  * Chrome/Edge extension. Run with `npm run extension:build`.
@@ -146,4 +147,12 @@ if (wantZip) {
   zipDirectory(firefoxDir, firefoxZip);
   console.log("packaged " + path.relative(root, chromeZip));
   console.log("packaged " + path.relative(root, firefoxZip));
+
+  // Keep the public downloads used by the /install page in sync with the packages.
+  const publicDir = path.join(root, "public", "extension");
+  await rm(publicDir, { recursive: true, force: true });
+  await mkdir(publicDir, { recursive: true });
+  await cp(chromeZip, path.join(publicDir, path.basename(chromeZip)));
+  await cp(firefoxZip, path.join(publicDir, path.basename(firefoxZip)));
+  console.log("copied downloads to " + path.relative(root, publicDir));
 }

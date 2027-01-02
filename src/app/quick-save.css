@@ -29,6 +29,41 @@
   color: var(--ink-soft);
 }
 
+/* ---------- Extension callout ---------- */
+
+.extension-callout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  background:
+    radial-gradient(420px 200px at 100% 0%, rgba(155, 216, 242, 0.28), transparent 70%),
+    var(--card);
+}
+
+.extension-callout > div {
+  flex: 1;
+  min-width: 240px;
+}
+
+.extension-callout .eyebrow {
+  margin-bottom: 6px;
+}
+
+.extension-callout h2 {
+  margin: 0 0 6px;
+  font-size: clamp(19px, 2.2vw, 24px);
+}
+
+.extension-callout p:not(.eyebrow) {
+  max-width: 64ch;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
 /* ---------- Bookmarklet card ---------- */
 
 .bookmarklet-panel {

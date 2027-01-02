@@ -1,0 +1,495 @@
+.install-page {
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 12% 0%, rgba(200, 241, 105, 0.28), transparent 34%),
+    radial-gradient(circle at 92% 12%, rgba(155, 216, 242, 0.24), transparent 32%),
+    var(--paper);
+  color: var(--ink);
+  font-family: var(--font-body);
+}
+
+.install-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  max-width: 1020px;
+  margin: 0 auto;
+  padding: 22px 24px;
+}
+
+.install-nav-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.install-nav-links a:hover {
+  color: var(--forest-deep);
+}
+
+.install-nav-links .install-nav-cta {
+  padding: 8px 15px;
+  border-radius: 999px;
+  background: var(--forest);
+  color: #fffdf8;
+  line-height: 1.2;
+}
+
+.install-nav-links .install-nav-cta:hover {
+  background: var(--forest-deep);
+  color: #fffdf8;
+}
+
+.install-main {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 18px 24px 48px;
+}
+
+.install-hero {
+  margin-bottom: 24px;
+}
+
+.install-eyebrow {
+  margin: 0;
+  color: var(--forest-mid);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.install-hero h1 {
+  max-width: 760px;
+  margin: 8px 0 12px;
+  font-family: var(--font-display);
+  font-size: clamp(34px, 5vw, 52px);
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  color: var(--forest-deep);
+}
+
+.install-lead {
+  max-width: 680px;
+  margin: 0 0 16px;
+  font-size: 16.5px;
+  line-height: 1.65;
+  color: var(--ink-soft);
+}
+
+.install-benefits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--forest-deep);
+}
+
+.install-benefits li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.install-benefits svg {
+  flex-shrink: 0;
+  color: var(--forest-mid);
+}
+
+.install-guide {
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  box-shadow: var(--shadow-md);
+}
+
+.install-mobile-note {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid rgba(23, 63, 53, 0.14);
+  border-radius: var(--radius-sm);
+  background: var(--lime-soft);
+  color: var(--forest-deep);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.install-mobile-note a {
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.install-detected {
+  margin: 0 0 14px;
+  color: var(--forest-mid);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.install-tabs {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 22px;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(23, 63, 53, 0.07);
+}
+
+.install-tab {
+  padding: 9px 20px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-soft);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.install-tab:hover {
+  color: var(--forest-deep);
+}
+
+.install-tab.is-active {
+  background: var(--forest);
+  color: #fffdf8;
+  box-shadow: 0 8px 18px -12px rgba(15, 44, 37, 0.8);
+}
+
+.install-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.install-panel-head > div {
+  flex: 1;
+  min-width: 250px;
+}
+
+.install-free-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--lime-soft);
+  color: var(--forest-deep);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.install-panel-head h2 {
+  margin: 10px 0 6px;
+  font-family: var(--font-display);
+  font-size: clamp(22px, 3vw, 30px);
+  letter-spacing: -0.02em;
+  color: var(--forest-deep);
+}
+
+.install-panel-head p {
+  max-width: 60ch;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+
+.install-download {
+  flex-shrink: 0;
+}
+
+.install-origin-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1px dashed rgba(23, 63, 53, 0.28);
+  border-radius: var(--radius-md);
+  background: rgba(247, 243, 234, 0.7);
+}
+
+.install-origin-copy {
+  min-width: 0;
+}
+
+.install-origin-label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--forest-mid);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.install-origin-value {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.install-copy {
+  flex-shrink: 0;
+}
+
+.install-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.install-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.install-step-num {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--forest);
+  color: #fffdf8;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.install-step-body {
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.install-step-body > strong {
+  display: block;
+  color: var(--ink);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+
+.install-step-extra p {
+  margin: 4px 0 0;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.install-step-extra strong {
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.install-step-extra a {
+  color: var(--forest-mid);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.install-code {
+  display: inline-block;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(23, 63, 53, 0.08);
+  color: var(--forest-deep);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+.install-note {
+  margin: 18px 0 0;
+  padding: 14px 16px;
+  border: 1px solid rgba(23, 63, 53, 0.1);
+  border-radius: var(--radius-md);
+  background: rgba(155, 216, 242, 0.2);
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.install-note strong {
+  color: var(--ink);
+}
+
+.install-trust {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 22px 0 0;
+  padding-top: 16px;
+  border-top: 1px dashed var(--line);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.install-trust svg {
+  flex-shrink: 0;
+  color: var(--forest-mid);
+}
+
+.install-alt {
+  margin-top: 32px;
+}
+
+.install-alt h2 {
+  margin: 0 0 6px;
+  font-family: var(--font-display);
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  color: var(--forest-deep);
+}
+
+.install-alt > p {
+  margin: 0 0 16px;
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.install-alt-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.install-alt-card {
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+
+.install-alt-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--lime-soft);
+  color: var(--forest-deep);
+}
+
+.install-alt-card h3 {
+  margin: 12px 0 6px;
+  font-size: 17px;
+  color: var(--forest-deep);
+}
+
+.install-alt-card p {
+  margin: 0 0 12px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.install-alt-card p strong {
+  color: var(--ink);
+}
+
+.install-alt-card a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--forest-mid);
+  font-size: 13.5px;
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.install-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 20px;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 8px 24px 48px;
+  font-size: 14px;
+}
+
+.install-foot a {
+  color: var(--forest-mid);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+@media (max-width: 700px) {
+  .install-nav {
+    padding: 16px;
+  }
+
+  .install-main {
+    padding: 12px 16px 36px;
+  }
+
+  .install-guide {
+    padding: 18px;
+    border-radius: var(--radius-md);
+  }
+
+  .install-tabs {
+    display: flex;
+    width: 100%;
+  }
+
+  .install-tab {
+    flex: 1;
+    padding: 9px 10px;
+  }
+
+  .install-download {
+    width: 100%;
+  }
+
+  .install-origin-box {
+    align-items: flex-start;
+  }
+
+  .install-copy {
+    width: 100%;
+  }
+
+  .install-alt-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .install-foot {
+    padding: 4px 16px 36px;
+  }
+}
